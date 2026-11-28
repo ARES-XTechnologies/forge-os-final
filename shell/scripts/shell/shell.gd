@@ -27,8 +27,11 @@ var _revealed := false
 var _cover: Spring
 var _dim: Spring
 var _covers := 0
+var _lock: LockScreen = null
+var _idle := 0.0
 
 func _ready() -> void:
+	add_to_group("forge_shell")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui_alpha = Spring.preset(0.0, &"smooth")
@@ -91,6 +94,7 @@ func _ready() -> void:
 	_layout()
 	modulate.a = 0.0
 	Session.captured.connect(_on_captured)
+	Nav.action_fired.connect(func(_a): _idle = 0.0)
 
 func _on_captured(kind: String, path: String) -> void:
 	if kind == "screenshot":
@@ -123,7 +127,31 @@ func cover(on: bool) -> void:
 	_covers = maxi(0, _covers + (1 if on else -1))
 	_cover.target = 1.0 if _covers > 0 else 0.0
 
+## Lock screen: wallpaper, liquid-glass clock and widgets. sign_out: continue to
+## "Who's playing?" after unlocking.
+func lock(sign_out := false) -> void:
+	if _lock != null and is_instance_valid(_lock) and not _lock.closing:
+		return
+	_lock = LockScreen.new()
+	_lock.sign_out = sign_out
+	push_overlay(_lock)
+
+func lock_closed() -> void:
+	_lock = null
+	_idle = 0.0
+
+func is_locked() -> bool:
+	return _lock != null and is_instance_valid(_lock) and not _lock.closing
+
 func _process(dt: float) -> void:
+	# Lock after the idle time set in Settings (never while a game is running).
+	if _revealed and not Session.is_playing() and not is_locked():
+		_idle += dt
+		var mins := Config.get_i("lock.idle")
+		if mins > 0 and _idle > mins * 60.0:
+			lock()
+	else:
+		_idle = 0.0
 	var a := _ui_alpha.step(dt)
 	modulate.a = clampf(a, 0.0, 1.0)
 	var cv := clampf(_cover.step(dt), 0.0, 1.0)
@@ -132,7 +160,7 @@ func _process(dt: float) -> void:
 	_screen_layer.modulate = Color(1.0 - dm, 1.0 - dm, 1.0 - dm * 0.9, under)
 	top_bar.modulate = Color(1.0 - dm * 0.6, 1.0 - dm * 0.6, 1.0 - dm * 0.6, under)
 	_screen_layer.visible = under > 0.01 and not ingame
-	widgets.self_modulate.a = under
+	widgets.cover_alpha = under
 	hint_bar.visible = not ingame and Config.get_b("appearance.hints")
 	top_bar.position.y = _ui_y.step(dt) * 0.6
 	hint_bar.position.y = size.y - 76 - _ui_y.value * 0.3
@@ -358,10 +386,12 @@ func launch(game: Dictionary, card: Control = null) -> void:
 	if game.get("missing", false):
 		Shellbus.notify({"title": "Can't find " + str(game.name), "body": "Plug in the drive it's on, then try again.", "icon": "storage", "color": Tokens.WARN})
 		Sfx.play("error")
+		Haptix.ui("error")
 		return
 	if game.get("updating", false):
 		toast("%s is still downloading" % game.name, "update", Tokens.WARN)
 		Sfx.play("error")
+		Haptix.ui("error")
 		return
 	if not game.get("installed", true):
 		confirm("Install %s?" % game.name, "It downloads in the background. You can keep playing other games.",
@@ -374,7 +404,7 @@ func launch(game: Dictionary, card: Control = null) -> void:
 					Shellbus.notify({"title": "Download starting", "body": str(game.name) + " · Steam is getting it ready", "icon": "update", "appid": game.appid}))
 		return
 	Sfx.play("launch")
-	Sfx.haptic(0.5, 0.4, 120)
+	Haptix.ui("launch")
 	launch_overlay.start(game, card)
 	SteamLib.play(game)
 

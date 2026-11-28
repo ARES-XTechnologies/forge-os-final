@@ -14,6 +14,10 @@ render_mode unshaded;
 
 uniform sampler2D tex_a : source_color, filter_linear_mipmap;
 uniform sampler2D tex_b : source_color, filter_linear_mipmap;
+uniform sampler2D soft_a : source_color, filter_linear_mipmap;   // pre-blurred copies (smooth)
+uniform sampler2D soft_b : source_color, filter_linear_mipmap;
+uniform bool has_soft_a = false;
+uniform bool has_soft_b = false;
 uniform vec2 size_a = vec2(1920.0, 620.0);
 uniform vec2 size_b = vec2(1920.0, 620.0);
 uniform bool has_a = false;
@@ -57,7 +61,7 @@ vec3 blur(sampler2D tex, vec2 uv, vec2 tsize, float px) {
 }
 
 // Full screen fitting.
-vec3 sample_full(sampler2D tex, vec2 tsize, int fit, vec2 uv, float z, vec2 pan) {
+vec3 sample_full(sampler2D tex, sampler2D soft, bool has_soft, vec2 tsize, int fit, vec2 uv, float z, vec2 pan) {
 	float ra = tsize.x / tsize.y;
 	float rs = view.x / view.y;
 	if (fit == 1) {
@@ -71,22 +75,29 @@ vec3 sample_full(sampler2D tex, vec2 tsize, int fit, vec2 uv, float z, vec2 pan)
 			// soften the very bottom rows so the seam with the reflection disappears
 			float seam = smoothstep(BAND - 0.035, BAND, uv.y);
 			vec3 sharp = textureLod(tex, vec2(u, v), 0.0).rgb;
-			vec3 soft = blur(tex, vec2(u, v), tsize, 10.0) * 0.9;
-			return mix(sharp, soft, seam);
+			vec3 soft_seam = blur(tex, vec2(u, v), tsize, 10.0) * 0.9;
+			return mix(sharp, soft_seam, seam);
 		}
-		// mirrored below the band, blurring and dimming as it goes down (like a phone's
-		// now-playing art spilling into the screen)
+		// Mirrored below the band like a glossy floor: crisp right at the edge, then quickly
+		// softer and dimmer with distance (a smooth pre-blurred copy, so it never pixelates).
 		float k = (uv.y - BAND) / (1.0 - BAND);
 		float v = 1.0 - (uv.y - BAND) / BAND;
 		v = (v - 0.5) / z + 0.5 + pan.y;
-		vec3 c = blur(tex, vec2(u, v), tsize, mix(10.0, 46.0, k));
-		return c * mix(0.88, 0.55, k);
+		vec2 ruv = vec2(u, v);
+		vec3 near = blur(tex, ruv, tsize, mix(3.0, 9.0, clamp(k * 4.0, 0.0, 1.0)));
+		vec2 ssize = vec2(768.0, 768.0 * tsize.y / max(tsize.x, 1.0));
+		vec3 far = has_soft ? blur(soft, ruv, ssize, mix(5.0, 22.0, k)) : blur(tex, ruv, tsize, mix(10.0, 46.0, k));
+		vec3 c = mix(near, far, smoothstep(0.0, 0.35, k));
+		// glossy fresnel: brighter close to the edge, fading away
+		return c * mix(0.92, 0.5, pow(k, 0.8));
 	}
 	if (fit == 2) {
 		// low-resolution picture: blurred colour fill
 		vec2 q = uv - 0.5;
 		if (ra > rs) { q.x *= rs / ra; } else { q.y *= ra / rs; }
 		q = q / (z * 1.15) + 0.5 + pan;
+		if (has_soft)
+			return blur(soft, q, vec2(768.0, 768.0 * tsize.y / max(tsize.x, 1.0)), 10.0) * 0.8;
 		return blur(tex, q, tsize, 0.035 * max(tsize.x, tsize.y)) * 0.8;
 	}
 	// cover the whole screen; if the picture is taller than the screen keep its upper part
@@ -103,8 +114,8 @@ void fragment() {
 	float wb = has_b ? mix_ab : 0.0;
 	float alpha = clamp(wa + wb, 0.0, 1.0);
 	if (full) {
-		vec3 a = has_a ? sample_full(tex_a, size_a, fit_a, UV, z, pan) : vec3(0.0);
-		vec3 b = has_b ? sample_full(tex_b, size_b, fit_b, UV, z, -pan) : vec3(0.0);
+		vec3 a = has_a ? sample_full(tex_a, soft_a, has_soft_a, size_a, fit_a, UV, z, pan) : vec3(0.0);
+		vec3 b = has_b ? sample_full(tex_b, soft_b, has_soft_b, size_b, fit_b, UV, z, -pan) : vec3(0.0);
 		vec3 col = (a * wa + b * wb) / max(alpha, 0.001);
 		COLOR = vec4(col, alpha * strength);
 	} else {

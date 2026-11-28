@@ -8,6 +8,7 @@ const CATS := [
 	["display", "Display", "display"],
 	["appearance", "Appearance", "palette"],
 	["clock", "Clock", "clock"],
+	["lock", "Lock screen", "moon"],
 	["motion", "Motion & feel", "sparkle"],
 	["widgets", "Widgets", "widgets"],
 	["library", "Library & stores", "grid"],
@@ -16,6 +17,7 @@ const CATS := [
 	["network", "Network", "network"],
 	["bluetooth", "Bluetooth", "bluetooth"],
 	["controllers", "Controllers", "controller"],
+	["haptix", "haptiX", "sparkle"],
 	["performance", "Performance", "gauge"],
 	["storage", "Storage", "storage"],
 	["system", "System", "info"],
@@ -105,7 +107,9 @@ func _subtitle(id: String) -> String:
 		"appearance": return "Wallpaper, liquid glass and the boot intro."
 		"clock": return "Make the clock yours."
 		"motion": return "How fast, bouncy and noisy everything feels."
-		"widgets": return "Glass widgets on the Home screen. All off by default."
+		"widgets": return "Glass widgets on the Home screen, like the weather."
+		"lock": return "Wallpaper, liquid-glass clock and weather when the console is locked."
+		"haptix": return "Feel every game: sound turned into touch, on any controller."
 		"audio": return "Output device and volume."
 		"network": return "Wi-Fi and wired connection."
 		"bluetooth": return "Pair controllers and headsets."
@@ -199,6 +203,7 @@ func _build_rows(id: String) -> Array:
 				SettingRow.toggle("Record clips", "capture.clips", "timer", "Keeps the last moments of gameplay ready to save (costs a few FPS)"),
 				SettingRow.choice("Clip length", "capture.clip_length", [[15, "15 seconds"], [30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"]], "clock"),
 				SettingRow.info("Save a clip", func(): return "Guide + Y", "timer"),
+				SettingRow.toggle("Moments", "capture.moments", "sparkle", "Saves big moments by itself (explosions, firefights). Turns on Record clips"),
 				SettingRow.header("While playing"),
 				SettingRow.toggle("Show the menu hint when a game starts", "ingame.hint", "info"),
 				SettingRow.toggle("Pause the game while the menu is open", "ingame.pause", "moon", "Turn off for online games"),
@@ -306,6 +311,18 @@ func _build_rows(id: String) -> Array:
 		"widgets":
 			return [
 				SettingRow.toggle("Show widgets on Home", "widgets.enabled", "widgets"),
+				SettingRow.header("Weather"),
+				SettingRow.toggle("Weather", "widgets.weather", "sparkle", "Temperature, sky and the next days"),
+				SettingRow.action("City", func():
+					shell.open_keyboard("City for the weather (leave empty to find it automatically)", Config.get_s("weather.city"), false, func(tx: String):
+						Config.set_v("weather.city", tx.strip_edges())
+						_show_cat(_cat, true)), "network", "", func():
+							var c := Config.get_s("weather.city")
+							return c if c != "" else ("Automatic" + (" · " + Config.get_s("weather.place") if Config.get_s("weather.place") != "" else ""))),
+				SettingRow.choice("Units", "weather.units", [["c", "Celsius (°C)"], ["f", "Fahrenheit (°F)"]], "thermo"),
+				SettingRow.action("Update now", func():
+					Weather.refresh(true)
+					shell.toast("Updating the weather…", "update"), "update"),
 				SettingRow.header("Widgets"),
 				SettingRow.toggle("Clock", "widgets.clock", "clock", "Analog glass clock"),
 				SettingRow.toggle("Date", "widgets.date", "calendar"),
@@ -380,6 +397,38 @@ func _build_rows(id: String) -> Array:
 			if _bt.is_empty():
 				rows2.append(SettingRow.info("No devices yet", func(): return "", "info"))
 			return rows2
+		"lock":
+			return [
+				SettingRow.action("Lock now", func(): shell.lock(), "moon", "Any button unlocks"),
+				SettingRow.choice("Lock after", "lock.idle", [[0, "Never"], [2, "2 minutes"], [5, "5 minutes"], [10, "10 minutes"], [20, "20 minutes"], [30, "30 minutes"], [60, "1 hour"]], "timer", "When nothing is pressed (never during a game)"),
+				SettingRow.choice("Clock style", "lock.clock", [["flat", "Glass (matches your UI)"], ["glass", "Liquid glass, shaded"], ["glass3d", "3D glass"], ["classic", "Classic"], ["minimal", "Minimal"]], "clock"),
+				SettingRow.toggle("Widgets", "lock.widgets", "widgets", "Weather, temperature range, humidity and controller battery"),
+				SettingRow.toggle("Protect the screen", "lock.dim", "eye_off", "Dims after a minute and slowly moves the clock"),
+			]
+		"haptix":
+			var st := "Not running"
+			if Haptix.running:
+				st = "%d controller%s%s" % [Haptix.devices, "" if Haptix.devices == 1 else "s", " · HD haptics" if Haptix.hd else ""]
+			elif not Haptix.available():
+				st = "Needs a FORGE system update"
+			return [
+				SettingRow.toggle("haptiX in games", "haptix.enabled", "sparkle", "Turns each game's sound into touch: explosions, gunfire, engines, footsteps"),
+				SettingRow.choice("Mode", "haptix.mode", [["cinematic", "Cinematic"], ["competitive", "Competitive"]], "controller", "Competitive: only what helps you play (shots, steps)"),
+				SettingRow.slider("Strength", "haptix.strength", 0.2, 2.0, 0.1, pct, "gauge"),
+				SettingRow.toggle("3D direction", "haptix.spatial", "controller", "Feel which side things happen on"),
+				SettingRow.header("DualSense"),
+				SettingRow.toggle("HD haptics", "haptix.hd", "sparkle", "Uses its precise vibration motors (USB cable)"),
+				SettingRow.toggle("Adaptive trigger effects", "haptix.triggers", "controller", "Recoil on the trigger while you fire"),
+				SettingRow.toggle("Games' own haptics and triggers", "haptix.native", "check", "Turned on and boosted when a game supports them"),
+				SettingRow.header("Menus"),
+				SettingRow.toggle("Menu haptics", "feedback.haptics", "controller", "Every button has its own feel"),
+				SettingRow.slider("Menu strength", "feedback.haptic_strength", 0.1, 1.0, 0.1, pct, "controller"),
+				SettingRow.action("Feel it", func():
+					for k in ["confirm", "back", "toggle_on", "launch"]:
+						Haptix.ui(k)
+						await get_tree().create_timer(0.45).timeout, "play", "A quick demo of the menu haptics"),
+				SettingRow.info("Status", func(): return st, "info"),
+			]
 		"controllers":
 			var rows3: Array = [SettingRow.header("Connected")]
 			var pads := Input.get_connected_joypads()
@@ -413,6 +462,10 @@ func _build_rows(id: String) -> Array:
 				SettingRow.choice("Recording length", "perf.log_duration", [[0, "Whole session"], [30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"]], "clock"),
 				SettingRow.action("Benchmark results", func(): shell.open_benchmarks(), "chart", "Average FPS, 1% lows, frame pacing, temperatures"),
 				SettingRow.toggle("Console UI frame graph", "perf.shell_overlay", "gauge", "Shows how smoothly this interface is running"),
+				SettingRow.header("FORGE smart features"),
+				SettingRow.toggle("PerfectPace", "pace.enabled", "gauge", "Learns each game and picks a frame cap that matches your screen for perfectly even frames"),
+				SettingRow.toggle("Zero-Stutter", "zerostutter.enabled", "sparkle", "Keeps every game's shaders so they're only built once"),
+				SettingRow.toggle("AutoFix", "autofix.enabled", "wrench", "If a game crashes at start, FORGE tries known fixes and keeps the one that works"),
 			]
 		"storage":
 			var rows4: Array = [SettingRow.header("Drives")]
@@ -435,6 +488,10 @@ func _build_rows(id: String) -> Array:
 				SettingRow.info("Memory", func(): return SteamLib.fmt_size(info.ram), "ram"),
 				SettingRow.info("Kernel", func(): return info.kernel if info.kernel != "" else "—", "info"),
 				SettingRow.info("Made by", func(): return Tokens.STUDIO, "sparkle"),
+				SettingRow.header("Rest mode"),
+				SettingRow.toggle("Night Shift", "nightshift.enabled", "moon", "Wakes up at night with the screen dark to update games and prepare shaders, then sleeps again"),
+				SettingRow.choice("Night Shift time", "nightshift.hour", [[1, "1 AM"], [2, "2 AM"], [3, "3 AM"], [4, "4 AM"], [5, "5 AM"]], "clock"),
+				SettingRow.action("Rest mode now", func(): Features.rest(), "moon"),
 				SettingRow.header("FORGE updates"),
 				SettingRow.info("Status", func(): return Updater.status if Updater.status != "" else "Version " + Tokens.OS_VERSION, "info"),
 				SettingRow.action("Check for updates", func(): Updater.check(), "restart"),

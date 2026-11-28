@@ -467,6 +467,10 @@ func write_mangohud_conf() -> void:
 		lines.append("autostart_log=1")
 		if Config.get_i("perf.log_duration") > 0:
 			lines.append("log_duration=%d" % Config.get_i("perf.log_duration"))
+	elif Config.get_b("pace.enabled"):
+		# PerfectPace measures each game's real frame rate over its first 5 minutes
+		lines.append("autostart_log=1")
+		lines.append("log_duration=300")
 	match mode:
 		"off":
 			lines.append("no_display")

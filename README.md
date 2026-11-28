@@ -1,4 +1,4 @@
-# FORGE OS v1.4 — by Blacksmith Games
+# FORGE OS v1.5 — by AresX Technologies
 
 FORGE OS turns a gaming PC into a console. It boots straight into a liquid-glass console UI that has a golden particle intro, shows your installed Steam games with their official art, and switches to game mode when you play so the game gets the GPU, CPU and RAM.
 

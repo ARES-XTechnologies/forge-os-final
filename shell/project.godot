@@ -34,6 +34,9 @@ Updater="*res://scripts/services/updater.gd"
 Metrics="*res://scripts/services/metrics.gd"
 AppsLib="*res://scripts/services/apps_lib.gd"
 Pointer="*res://scripts/services/pointer.gd"
+Weather="*res://scripts/services/weather.gd"
+Haptix="*res://scripts/services/haptix.gd"
+Features="*res://scripts/services/features.gd"
 
 [display]
 

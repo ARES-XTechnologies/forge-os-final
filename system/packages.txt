@@ -8,4 +8,5 @@ gamescope xorg-xwayland steam mangohud lib32-mangohud gamemode lib32-gamemode
 power-profiles-daemon godot xorg-xprop udisks2 flatpak dialog
 inter-font noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-liberation
 git nano less pciutils usbutils ntfs-3g exfatprogs dosfstools terminus-font drm-info firefox
+gpu-screen-recorder libpulse
 scx-scheds zram-generator

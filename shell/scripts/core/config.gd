@@ -55,18 +55,40 @@ const DEFAULTS := {
 	"feedback.haptics": true,
 	"feedback.haptic_strength": 0.5,
 	# Widgets
-	"widgets.enabled": false,
+	"widgets.enabled": true,
 	"widgets.side": "right",
-	"widgets.clock": true,
+	"widgets.weather": true,               # on by default
+	"widgets.clock": false,
 	"widgets.date": true,
-	"widgets.system": true,
+	"widgets.system": false,
 	"widgets.storage": false,
-	"widgets.session": true,
-	"widgets.controllers": true,
+	"widgets.session": false,
+	"widgets.controllers": false,
 	"widgets.network": false,
 	"widgets.recent": false,
 	"widgets.playtime": false,
 	"widgets.calendar": false,
+	# Weather (Open-Meteo; location from the internet connection unless a city is set)
+	"weather.city": "",
+	"weather.units": "c",                  # c | f
+	"weather.lat": 0.0,
+	"weather.lon": 0.0,
+	"weather.place": "",
+	"weather.place_for": "",
+	# Lock screen
+	"lock.idle": 10,                       # minutes without input before the lock screen (0 = never)
+	"lock.clock": "flat",                  # flat (frosted, default) | glass (liquid glass) | glass3d | classic | minimal
+	"lock.widgets": true,
+	"lock.dim": true,                      # dims to protect the screen after a while
+	# haptiX
+	"haptix.enabled": true,
+	"haptix.mode": "cinematic",            # cinematic | competitive
+	"haptix.strength": 1.0,
+	"haptix.spatial": true,
+	"haptix.hd": true,                     # DualSense HD haptics (USB)
+	"haptix.triggers": true,               # adaptive trigger effects
+	"haptix.native": true,                 # turn on games' own DualSense haptics and triggers
+	"haptix.games": {},                    # per-game strength
 	# Controllers
 	"input.deadzone": 0.35,
 	"input.repeat_delay": 0.32,
@@ -97,6 +119,15 @@ const DEFAULTS := {
 	# Capture
 	"capture.clips": false,
 	"capture.clip_length": 30,
+	"capture.moments": false,              # Moments: automatic clips of big moments (turns clips on)
+	# AutoFix, PerfectPace, Zero-Stutter, Night Shift
+	"autofix.enabled": true,
+	"autofix.games": {},
+	"pace.enabled": true,
+	"pace.games": {},
+	"zerostutter.enabled": true,
+	"nightshift.enabled": true,
+	"nightshift.hour": 3,
 	# Performance & benchmark
 	"fsr.mode": "off",                     # off (default), fidelity, balanced, performance, ultra: FSR for every game
 	"perf.overlay": "off",          # off | fps | detailed | full

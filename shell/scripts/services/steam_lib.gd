@@ -312,6 +312,14 @@ func _steam_url(url: String) -> void:
 	if pid <= 0:
 		push_warning("FORGE: could not reach Steam for " + url)
 
+## Start Steam in the background with no window (Night Shift: updates and shader
+## preparation happen inside Steam on their own).
+func ensure_steam_quiet() -> void:
+	if OS.get_name() != "Linux" or steam_is_running():
+		return
+	GameSettings.apply_pending()
+	OS.create_process("steam", PackedStringArray(["-silent", "-nofriendsui", "-nochatui"]))
+
 # ------------------------------------------------------------------ queries
 func sorted(mode: String, filter := "all") -> Array:
 	var list := games.filter(func(g): return _passes(g, filter))
@@ -399,6 +407,7 @@ func play(g: Dictionary) -> void:
 	# starts, so it picks the smaller resolution. Apps (Steam, Firefox, Heroic...) stay native.
 	if not g.get("is_app", false) and str(g.get("source", "")) != "app":
 		Sys.fsr_apply(int(g.get("appid", 0)))
+		Features.on_launch(g)
 	match str(g.get("source", "steam")):
 		"epic", "gog":
 			HeroicLib.launch(g)

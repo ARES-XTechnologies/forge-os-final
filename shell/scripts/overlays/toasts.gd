@@ -109,7 +109,7 @@ func show_data(d: Dictionary) -> void:
 	var life: float = d.get("duration", 4.5 if not long_title else 7.0)
 	_items.push_front({"panel": p, "in": s, "life": life, "slot": slot, "shine": 0.0, "orb": orb})
 	Sfx.play(str(d.get("sound", "notify")), 1.0, -4.0)
-	Sfx.haptic(0.2, 0.0, 40)
+	Haptix.ui("notify")
 	while _items.size() > 4:
 		_items[-1].life = minf(_items[-1].life, 0.05)
 		break

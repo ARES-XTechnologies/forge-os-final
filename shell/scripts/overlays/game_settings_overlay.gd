@@ -42,6 +42,23 @@ func build() -> void:
 func _rows() -> Array:
 	var appid := int(game.appid)
 	var rows: Array = []
+	# haptiX strength and AutoFix for every kind of game
+	var hx := SettingRow.choice("haptiX", "", [[-1.0, "Same as console"], [0.0, "Off"], [0.5, "50%"], [1.0, "100%"], [1.5, "150%"], [2.0, "200%"]], "sparkle", "How strongly this game is felt")
+	hx.getter = func():
+		var per: Dictionary = Config.get_v("haptix.games")
+		return float(per.get(str(appid), -1.0))
+	hx.setter = func(v):
+		var per: Dictionary = (Config.get_v("haptix.games") as Dictionary).duplicate()
+		if float(v) < 0.0:
+			per.erase(str(appid))
+		else:
+			per[str(appid)] = float(v)
+		Config.set_v("haptix.games", per)
+	rows.append(hx)
+	rows.append(SettingRow.action("AutoFix", func():
+		Features.reset_autofix(game)
+		_list.refresh_all()
+		shell.toast("AutoFix reset for this game", "wrench"), "wrench", "Press A to put back what AutoFix changed", func(): return Features.autofix_text(appid)))
 	if game.get("source", "steam") != "steam":
 		if game.get("source", "") in ["local", "usb"]:
 			# Games you added start through forge-fsr too, so they get their own FSR choice.
@@ -81,7 +98,7 @@ func _rows() -> Array:
 			shell.toast("Restarting Steam to apply…", "restart")
 		else:
 			shell.toast("Close the game first", "info", Tokens.WARN), "restart", "Restarts Steam in the background (about 20 seconds)", func(): return "Changes waiting" if GameSettings.has_pending() else "Nothing to apply")
-	rows = [SettingRow.header("Performance"), fsr, fps, ov, SettingRow.header("Compatibility"), proton, launch, apply]
+	rows = [SettingRow.header("Performance"), fsr, fps, ov, SettingRow.header("Compatibility"), proton, launch, apply, SettingRow.header("haptiX and AutoFix")] + rows
 	if exe != "":
 		rows.append(SettingRow.info("Game process", func(): return exe, "cpu"))
 	return rows

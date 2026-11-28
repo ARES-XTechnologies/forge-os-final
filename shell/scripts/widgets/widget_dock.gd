@@ -7,6 +7,7 @@ var shell: Shell
 var _widgets: Array[GlassWidget] = []
 var _on_home := true
 var _vis: Spring
+var cover_alpha := 1.0           # set by the shell: full-screen pages hide the widgets
 const COL_W := 252.0
 const GAP := 18.0
 
@@ -30,7 +31,7 @@ func refresh() -> void:
 	if not Config.get_b("widgets.enabled"):
 		_vis.target = 0.0
 		return
-	var order := [["clock", ClockWidget], ["date", DateWidget], ["system", SystemWidget], ["calendar", CalendarWidget],
+	var order := [["weather", WeatherWidget], ["clock", ClockWidget], ["date", DateWidget], ["system", SystemWidget], ["calendar", CalendarWidget],
 		["session", SessionWidget], ["controllers", ControllersWidget], ["network", NetworkWidget],
 		["storage", StorageWidget], ["recent", RecentWidget], ["playtime", PlaytimeWidget]]
 	for o in order:
@@ -83,7 +84,7 @@ func _layout_at(s: float, apply: bool) -> bool:
 	return fits
 
 func _process(dt: float) -> void:
-	var v := _vis.step(dt)
+	var v := _vis.step(dt) * cover_alpha
 	modulate.a = clampf(v, 0.0, 1.0)
 	visible = v > 0.01
 	if visible:

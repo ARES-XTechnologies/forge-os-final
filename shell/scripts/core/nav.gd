@@ -79,7 +79,15 @@ func is_top(handler: Node) -> bool:
 	return top() == handler
 
 # ---------------------------------------------------------------- input
+var _last_input_ms := 0
+
+## Seconds since the last button, stick or key.
+func idle_seconds() -> float:
+	return (Time.get_ticks_msec() - _last_input_ms) / 1000.0
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or event is InputEventKey or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.4):
+		_last_input_ms = Time.get_ticks_msec()
 	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
 		last_device = "pad"
 	elif event is InputEventKey:

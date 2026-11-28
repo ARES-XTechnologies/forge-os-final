@@ -187,14 +187,20 @@ func _stop_replay_buffer() -> void:
 		OS.execute("kill", PackedStringArray(["-INT", str(_rec_pid)]))
 		_rec_pid = 0
 
-func save_clip() -> void:
+## Save the last seconds as a clip. quiet: for Moments (no "clips are off" messages).
+func save_clip(quiet := false) -> bool:
 	if _rec_pid <= 0:
+		if quiet:
+			return false
 		if not Config.get_b("capture.clips"):
 			Shellbus.notify({"title": "Clips are off", "body": "Turn on clip recording in Settings › Capture.", "icon": "image", "color": Tokens.WARN})
 		elif not clips_available():
 			Shellbus.notify({"title": "Clips need the recorder", "body": "Install gpu-screen-recorder from Settings › System › Update.", "icon": "image", "color": Tokens.WARN})
-		return
+		return false
 	OS.execute("kill", PackedStringArray(["-USR1", str(_rec_pid)]))
+	if quiet:
+		return true
 	Sfx.play("shutter", 0.8)
 	Sfx.haptic(0.5, 0.3, 90)
 	captured.emit("clip", "%d seconds saved" % Config.get_i("capture.clip_length"))
+	return true

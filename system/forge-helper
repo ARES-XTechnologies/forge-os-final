@@ -92,13 +92,21 @@ case "${1:-}" in
 		sync
 		systemctl "$2" --force
 		;;
+	wake-at)
+		# Night Shift: wake from Rest mode at this time (seconds since 1970, UTC).
+		at="${2:-}"
+		case "$at" in ''|*[!0-9]*) exit 2 ;; esac
+		command -v rtcwake >/dev/null || exit 3
+		rtcwake -m no -u -t "$at" >> "$LOG" 2>&1 || rtcwake -m no -l -t "$at" >> "$LOG" 2>&1
+		log "night shift wake set for $(date -d "@$at" '+%F %T')"
+		;;
 	timezone)
 		tz="${2:-}"
 		[ -f "/usr/share/zoneinfo/$tz" ] || exit 2
 		timedatectl set-timezone "$tz"
 		;;
 	*)
-		echo "usage: forge-helper update | apply-update | rollback | timezone <Area/City> | mount-drives | power reboot|poweroff" >&2
+		echo "usage: forge-helper update | apply-update | rollback | timezone <Area/City> | mount-drives | power reboot|poweroff | wake-at <unix>" >&2
 		exit 2
 		;;
 esac

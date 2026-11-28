@@ -2,8 +2,8 @@ extends Node
 ## Design tokens: the single source of truth for colour, type, spacing and motion.
 
 const OS_NAME := "FORGE"
-const OS_VERSION := "1.4.5"
-const STUDIO := "Blacksmith Games"
+const OS_VERSION := "1.5.0"
+const STUDIO := "AresX Technologies"
 
 # ---------- Colour ----------
 const INK := Color("f4f6ff")            # primary text
@@ -63,6 +63,23 @@ func _ready() -> void:
 	# load: the message showed as an empty card. Loaded now, they stay in memory.
 	for w in [300, 400, 500, 600, 700]:
 		font(w)
+
+## The UI font as a multi-channel signed distance field: razor sharp at huge sizes, and it
+## gives shaders the distance to each letter's edge (used for the liquid-glass clock).
+func msdf_font(weight: int = 500) -> Font:
+	var key := "msdf_%d" % weight
+	if _fonts.has(key):
+		return _fonts[key]
+	var base := font(weight)
+	if base is FontFile:
+		var mf := (base as FontFile).duplicate() as FontFile
+		mf.multichannel_signed_distance_field = true
+		mf.msdf_pixel_range = 32
+		mf.msdf_size = 96
+		mf.fallbacks = []
+		_fonts[key] = mf
+		return mf
+	return base
 
 func font(weight: int = 400, italic := false) -> Font:
 	var key := "%d_%s" % [weight, italic]

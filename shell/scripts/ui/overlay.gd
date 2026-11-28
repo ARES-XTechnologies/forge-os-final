@@ -23,7 +23,7 @@ func _ready() -> void:
 	if covers_screen and shell:
 		shell.cover(true)
 	Sfx.play("open")
-	Sfx.haptic(0.2, 0.0, 30)
+	Haptix.ui("open")
 	if shell:
 		shell.hint_bar.set_hints(hints())
 

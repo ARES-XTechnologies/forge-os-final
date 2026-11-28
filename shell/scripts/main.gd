@@ -168,6 +168,12 @@ func _dev_args() -> void:
 		elif a.begins_with("--keys="): keys = a.substr(7).split(",")
 	if shot == "":
 		return
+	if args.has("--fake-weather"):
+		Weather.data = {"time": Time.get_unix_time_from_system(), "place": "Pune", "units": "c", "temp": 24.0, "feels": 25.0,
+			"humidity": 62, "wind": 9.0, "code": 2, "day": true, "hi": 29.0, "lo": 18.0, "rain_today": 20, "rain_text": "Rain on Monday",
+			"days": [{"date": "2026-11-28", "hi": 29.0, "lo": 18.0, "code": 2, "rain": 20}, {"date": "2026-11-29", "hi": 30.0, "lo": 19.0, "code": 0, "rain": 5},
+				{"date": "2026-11-30", "hi": 27.0, "lo": 18.0, "code": 61, "rain": 70}, {"date": "2026-12-01", "hi": 26.0, "lo": 17.0, "code": 95, "rain": 80}]}
+		Weather.updated.emit()
 	await get_tree().create_timer(minf(after, 1.0)).timeout
 	if tab >= 0:
 		shell.go_tab(tab)
@@ -186,6 +192,7 @@ func _dev_args() -> void:
 			shell.toast("Couldn't open the drive: it uses a file system FORGE can't read yet", "info", Tokens.BAD)
 			Shellbus.notify({"title": "Updating FORGE OS", "body": "Keep the console on. It restarts by itself when done.", "icon": "update", "color": Tokens.ACCENT, "duration": 8.0})
 			Shellbus.notify({"title": "FORGE OS updated", "body": "Drivers update next time. Restarting the console UI…", "icon": "check", "color": Tokens.OK})
+		"lock": shell.lock()
 		"setup": shell.open_setup()
 		"profiles": shell.open_profiles(true)
 		"downloads": shell.open_downloads()

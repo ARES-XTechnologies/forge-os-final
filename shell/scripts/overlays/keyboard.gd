@@ -220,7 +220,7 @@ func _type(k: String) -> void:
 				_shift = false
 				_refresh_labels()
 	Sfx.play("key", randf_range(0.95, 1.08))
-	Sfx.haptic(0.15, 0.0, 18)
+	Haptix.ui("tick")
 	_pop.kick(-3.0)
 	_update_text()
 	_move_lens(true)

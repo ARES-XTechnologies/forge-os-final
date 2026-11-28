@@ -224,6 +224,40 @@ func _download(job: Dictionary) -> void:
 		_queue.push_front(job)
 		_pump.call_deferred()
 
+# ------------------------------------------------------------------ soft copies
+var _soft := {}   # texture instance id -> blurred texture
+
+## A smooth, heavily blurred copy of a picture (for the artwork reflection). Made by
+## shrinking the picture with a high-quality filter and enlarging it again with a smooth
+## one: a clean gaussian-like blur with no blocks or grain at any size.
+func soft_tex(tex: Texture2D) -> Texture2D:
+	if tex == null:
+		return null
+	var key := tex.get_instance_id()
+	if _soft.has(key):
+		return _soft[key]
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return null
+	img = img.duplicate() as Image
+	if img.is_compressed():
+		img.decompress()
+	if img.has_mipmaps():
+		img.clear_mipmaps()
+	var w := img.get_width()
+	var h := img.get_height()
+	var sw := 96
+	var sh := maxi(8, int(round(96.0 * h / maxf(1.0, w))))
+	img.resize(sw * 2, sh * 2, Image.INTERPOLATE_LANCZOS)
+	img.resize(sw, sh, Image.INTERPOLATE_LANCZOS)
+	img.resize(sw * 8, sh * 8, Image.INTERPOLATE_CUBIC)
+	img.generate_mipmaps()
+	var out := ImageTexture.create_from_image(img)
+	if _soft.size() > 24:
+		_soft.clear()
+	_soft[key] = out
+	return out
+
 # ------------------------------------------------------------------ dominant colour
 ## Most vivid average colour of an image: what the dynamic theme tints the world with.
 func _dominant(img: Image) -> Color:

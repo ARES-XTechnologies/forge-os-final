@@ -171,7 +171,7 @@ func handle(a: StringName) -> bool:
 					return true
 				_write(nv)
 				Sfx.play("toggle_on" if nv else "toggle_off")
-				Sfx.haptic(0.3, 0.1, 35)
+				Haptix.ui("toggle_on" if nv else "toggle_off")
 				_knob.kick(4.0 if nv else -4.0)
 				refresh()
 				return true
@@ -204,7 +204,7 @@ func handle(a: StringName) -> bool:
 					return true
 				_write(nv2 if typeof(_read()) == TYPE_FLOAT else int(nv2))
 				Sfx.play("tick", 0.8 + _norm() * 0.8)
-				Sfx.haptic(0.12, 0.0, 15)
+				Haptix.ui("slider")
 				refresh()
 				return true
 		"action":

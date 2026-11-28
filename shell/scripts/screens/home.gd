@@ -379,6 +379,10 @@ func _show_hero(appid: int, refresh := false) -> void:
 		tex = Art.get_tex(appid, "portrait")      # Full screen: a blurred fill from the cover
 	_hero_mat.set_shader_parameter("tex_" + slot, tex)
 	_hero_mat.set_shader_parameter("has_" + slot, tex != null)
+	# a smooth pre-blurred copy for the reflection and soft fills (no pixelation)
+	var soft := Art.soft_tex(tex) if tex != null and _full_art() else null
+	_hero_mat.set_shader_parameter("soft_" + slot, soft)
+	_hero_mat.set_shader_parameter("has_soft_" + slot, soft != null)
 	if tex:
 		var ts := Vector2(tex.get_size())
 		_hero_mat.set_shader_parameter("size_" + slot, ts)

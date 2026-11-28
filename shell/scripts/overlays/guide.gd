@@ -56,6 +56,12 @@ func build() -> void:
 		SettingRow.action("Switch profile", func():
 			close()
 			shell.open_profiles(), "sparkle", "", func(): return str(Profiles.current().get("name", ""))),
+		SettingRow.action("Lock", func():
+			close()
+			shell.lock(), "moon", "Wallpaper, clock and weather"),
+		SettingRow.action("Sign out", func():
+			close()
+			shell.lock(true), "sparkle", "Lock, then choose who's playing"),
 		SettingRow.toggle("Widgets", "widgets.enabled", "widgets"),
 		SettingRow.toggle("UI sounds", "feedback.sounds", "volume"),
 		SettingRow.action("All settings", func():
@@ -64,7 +70,7 @@ func build() -> void:
 		SettingRow.header("Power"),
 		SettingRow.action("Rest mode", func():
 			close()
-			Sys.power("suspend"), "moon", "Wake it with the Guide or power button"),
+			Features.rest(), "moon", "Wake it with the Guide or power button. Night Shift updates games overnight"),
 		SettingRow.action("Restart", func():
 			shell.confirm("Restart the console?", "Steam will close first so your games can save.", [["Restart", "restart"], ["Cancel", "close"]], func(i): if i == 0: Sys.power("reboot")), "restart"),
 		SettingRow.action("Power off", func():

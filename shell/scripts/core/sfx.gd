@@ -92,25 +92,22 @@ func play(name: String, pitch := 1.0, gain_db := 0.0) -> void:
 
 ## Short haptic pulse on every connected controller.
 func haptic(weak: float, strong: float, ms: int) -> void:
-	if not Config.get_b("feedback.haptics"):
-		return
-	var k := Config.get_f("feedback.haptic_strength")
-	for id in Input.get_connected_joypads():
-		Input.start_joy_vibration(id, clampf(weak * k, 0, 1), clampf(strong * k, 0, 1), ms / 1000.0)
+	# haptiX shapes every vibration so it's crisp even on cheap controllers
+	Haptix.raw(weak, strong, ms)
 
 func focus_tick(index := 0) -> void:
 	# A gentle pentatonic walk so scrolling through a row "plays" a little melody.
 	var scale := [1.0, 1.122, 1.26, 1.498, 1.682]
 	play("tick", scale[posmod(index, scale.size())] * 0.92)
-	haptic(0.22, 0.0, 22)
+	Haptix.ui("move")
 
 func confirm() -> void:
 	play("select")
-	haptic(0.35, 0.25, 45)
+	Haptix.ui("confirm")
 
 func back() -> void:
 	play("back")
-	haptic(0.2, 0.0, 30)
+	Haptix.ui("back")
 
 # ------------------------------------------------------------------ synthesis
 func _osc(ph: float) -> float:
