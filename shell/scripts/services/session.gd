@@ -102,12 +102,15 @@ func _process(dt: float) -> void:
 	if not alive:
 		_finish()
 
+## Which processes are the game, for forge-game. Empty when it isn't known yet, so a
+## pause/quit can never hit the wrong processes.
 func _target() -> String:
 	if current.get("source", "steam") == "steam":
-		return str(current.get("appid", 0))
+		var id := int(current.get("appid", 0))
+		return str(id) if id > 0 else ""
 	if _ext_match != "":
 		return "match:" + _ext_match
-	return "pid:%d" % _ext_pid
+	return "pid:%d" % _ext_pid if _ext_pid > 1 else ""
 
 func _learn_exe(appid: int) -> void:
 	if current.get("appid", -1) != appid:
@@ -124,6 +127,8 @@ func _learn_exe(appid: int) -> void:
 func pause() -> void:
 	if current.is_empty() or paused:
 		return
+	if _target() == "":
+		return
 	paused = true
 	Sys.run(forge_game, ["pause", _target()])
 
@@ -131,12 +136,18 @@ func resume() -> void:
 	if not paused:
 		return
 	paused = false
-	Sys.run(forge_game, ["resume", _target()])
+	if _target() != "":
+		Sys.run(forge_game, ["resume", _target()])
 
 func quit_game() -> void:
 	if current.is_empty():
 		return
 	var g := current
+	if _target() == "":
+		# we never learned which process it is: just bring FORGE back
+		if g.get("source", "steam") != "steam":
+			_finish()
+		return
 	Sys.run(forge_game, ["quit", _target()], func(_t, _c):
 		if current == g and g.get("source", "steam") != "steam":
 			_finish())

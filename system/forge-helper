@@ -12,6 +12,11 @@ STAGED=/home/forge/.local/share/forge/update/staged
 
 log() { echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
+# Progress for the console's "Updating FORGE OS" screen (readable by the UI).
+PROG=/run/forge-update.progress
+PROGLOG=/run/forge-update.log
+stage() { echo "$*" > "$PROG"; chmod 644 "$PROG" 2>/dev/null; log "stage: $*"; }
+
 # Rebuild the UI's import cache and make sure it's really on disk before anything restarts
 # (a power cut right after an update used to leave it half-written: wrong font, missing parts).
 reimport() {
@@ -41,6 +46,8 @@ case "${1:-}" in
 		# A full FORGE update: the app, the system parts and every OS package.
 		[ -f "$STAGED/shell/project.godot" ] || { log "apply-update: nothing staged"; exit 2; }
 		log "apply-update"
+		: > "$PROGLOG"; chmod 644 "$PROGLOG" 2>/dev/null
+		stage "1 Copying the new FORGE"
 		rm -rf /opt/forge.prev
 		[ -d /opt/forge ] && mv /opt/forge /opt/forge.prev
 		cp -a "$STAGED" /opt/forge || { mv /opt/forge.prev /opt/forge; exit 1; }
@@ -53,7 +60,10 @@ case "${1:-}" in
 		# Its system parts always install first; only the package step needs the internet.
 		# If the package servers are busy, keep the new FORGE (it works with the current
 		# packages) and bring the packages up to date on the next update or "Repair system".
-		if ! bash /opt/forge/system/forge-system-install; then
+		stage "2 Installing system parts and packages"
+		bash /opt/forge/system/forge-system-install 2>&1 | tee -a "$PROGLOG"
+		sys_ok=${PIPESTATUS[0]}
+		if [ "$sys_ok" -ne 0 ]; then
 			if [ -x /usr/lib/forge/forge-helper ] && [ -f /opt/forge/shell/project.godot ]; then
 				log "apply-update: package step failed, keeping the new FORGE; packages later"
 				echo "PACKAGES_LATER"
@@ -65,7 +75,9 @@ case "${1:-}" in
 			fi
 		fi
 		# rebuild the shader cache for the new version
+		stage "3 Preparing the new interface"
 		reimport
+		stage "4 Done"
 		;;
 	rollback)
 		# Undo: the previous FORGE, its system parts, and its package snapshot (downgrades).

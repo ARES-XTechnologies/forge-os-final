@@ -28,6 +28,9 @@ var _info_appid := -1
 var _info_pending := false
 
 var _row: Control
+var _flow: GlassPanel
+var _flow_h: Spring
+var _flow_t: Spring
 var _cards: Array[GameCard] = []
 var _gaps: Array[Spring] = []
 var _row_x: Spring
@@ -71,6 +74,18 @@ func _ready() -> void:
 	_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_row)
 	_row_x = Spring.make(0.0, 260.0, 25.0)
+	# Liquid morphing: a trail of glass that flows from the old card to the new one while
+	# focus moves (seen around the cards and as a neck across the gap), then soaks away.
+	_flow = GlassPanel.new()
+	_flow.radius = 34
+	_flow.bevel = 18
+	_flow.edge_bend = 18
+	_flow.shadow = 0.0
+	_flow.focus = 1.0
+	_flow.visible = false
+	_row.add_child(_flow)
+	_flow_h = Spring.make(0.0, 420.0, 34.0)
+	_flow_t = Spring.make(0.0, 120.0, 20.0)
 
 	SteamLib.library_changed.connect(_rebuild)
 	Config.changed.connect(func(k):
@@ -214,6 +229,7 @@ func _rebuild() -> void:
 	_built_once = true
 
 func _add_card(c: GameCard) -> void:
+	c.reflect = true
 	_row.add_child(c)
 	c.dim_others = 0.22
 	_cards.append(c)
@@ -253,6 +269,39 @@ func _cascade() -> void:
 	_logo_y.snap(40.0)
 	_logo_y.target = 0.0
 	_logo_a.target = 1.0
+
+# ------------------------------------------------------------------ liquid focus flow
+func _update_flow(rx: float, dt: float) -> void:
+	var slot := float(focus) * (CARD.x + GAP)
+	_flow_h.target = slot
+	_flow_t.target = slot
+	var h := _flow_h.step(dt)
+	var tl := _flow_t.step(dt)
+	var m := Liquid.morph()
+	var spread := absf(h - tl)
+	var a := clampf(spread / 50.0, 0.0, 1.0) * m * (1.0 if active else 0.0)
+	_flow.visible = a > 0.01 and not _cards.is_empty()
+	if not _flow.visible:
+		return
+	# the focused card's swollen, lifted outline (scale 1.1 around its pivot, lifted 14 px)
+	var grow := 6.0
+	var w := CARD.x * 1.1 + grow * 2.0
+	var hh := CARD.y * 1.1 + grow * 2.0
+	var top := ROW_Y - 14.0 - CARD.y * 0.62 * 0.1 - grow
+	var head := Rect2(rx + h - CARD.x * 0.05 - grow, top, w, hh)
+	var shrink := clampf(1.0 - spread / ((CARD.x + GAP) * 2.2), 0.4, 1.0)
+	var ts := Vector2(w * lerpf(0.55, 1.0, shrink), hh * lerpf(0.7, 1.0, shrink))
+	var tc := Vector2(rx + tl + CARD.x * 0.5, top + hh * 0.5 + (hh - ts.y) * 0.25)
+	var tail := Rect2(tc - ts * 0.5, ts)
+	var box := head.merge(tail)
+	_flow.position = box.position
+	_flow.size = box.size
+	_flow.set_morph(Rect2(head.position - box.position, head.size), Rect2(tail.position - box.position, tail.size),
+			34.0, 30.0 * shrink, 30.0 + 40.0 * m)
+	_flow.glass_opacity = a
+	if focus < _cards.size():
+		var g: Dictionary = _cards[focus].game
+		_flow.focus_color = Art.colors.get(int(g.get("appid", -1)), Tokens.ACCENT)
 
 # ------------------------------------------------------------------ focus
 func _target_x() -> float:
@@ -466,6 +515,7 @@ func tick(dt: float) -> void:
 	var rx := _row_x.step(dt)
 	for i in _cards.size():
 		_cards[i].position = Vector2(rx + i * (CARD.x + GAP) + _gaps[i].step(dt), ROW_Y)
+	_update_flow(rx, dt)
 	if focus < _cards.size() and shell:
 		var c := _cards[focus]
 		var sx := (c.position.x + CARD.x * 0.5) / maxf(size.x, 1.0) * 2.0 - 1.0

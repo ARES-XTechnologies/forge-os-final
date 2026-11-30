@@ -361,6 +361,7 @@ func set_ingame(on: bool) -> void:
 	_screen_layer.visible = not on
 	top_bar.visible = not on
 	hint_bar.visible = not on and Config.get_b("appearance.hints")
+	widgets.ingame = on
 	widgets.visible = not on
 	perf_overlay.visible = not on
 	toasts.ingame = on

@@ -31,6 +31,10 @@ const DEFAULTS := {
 	"appearance.glass_brightness": 1.0,
 	"appearance.glass_style": "liquid",
 	"appearance.hints": false,
+	"appearance.morph": true,              # Liquid morphing: glass stretches, necks and melts between places
+	"appearance.drop": true,               # Water-drop lens: the moving highlight magnifies what is under it
+	"appearance.card_reflection": true,    # focused game card mirrored on a glossy floor (Home)
+	"appearance.reflection_style": "angled",  # mirror (straight, clear) | angled (slight blur, default) | glow (heavy blur)
 	"pointer.guide_shown": 0,              # times the controller-mouse guide has been shown (shown 3 times)
 	"appearance.game_art": "full",         # full: game art covers the screen (smart fit); blend: art melts into the wallpaper             # button guides at the bottom of the screen (off by default)   # liquid (clear, default), mist, frosted, matte
 	"appearance.glow": false,

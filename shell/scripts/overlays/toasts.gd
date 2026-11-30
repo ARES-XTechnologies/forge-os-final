@@ -107,7 +107,15 @@ func show_data(d: Dictionary) -> void:
 	s.target = 0.0
 	var slot := Spring.preset(110.0, &"snappy")
 	var life: float = d.get("duration", 4.5 if not long_title else 7.0)
-	_items.push_front({"panel": p, "in": s, "life": life, "slot": slot, "shine": 0.0, "orb": orb})
+	# Liquid morphing: the card is born as a droplet that falls out of the top bar and swells
+	# into shape (on matte, or with morphing off, it simply slides in as before).
+	var drop := Liquid.morph() > 0.0 and not ingame
+	var e := Spring.make(0.0, 170.0, 15.0)
+	e.target = 1.0
+	if drop:
+		s.snap(0.0)
+		slot.snap(150.0)
+	_items.push_front({"panel": p, "in": s, "life": life, "slot": slot, "shine": 0.0, "orb": orb, "drop": drop, "e": e})
 	Sfx.play(str(d.get("sound", "notify")), 1.0, -4.0)
 	Haptix.ui("notify")
 	while _items.size() > 4:
@@ -131,7 +139,37 @@ func _process(dt: float) -> void:
 		var sy: float = it.slot.step(dt)
 		p.position = Vector2(size.x - Tokens.SAFE_X * (0.5 if ingame else 1.0) - p.size.x + v * 90.0, sy - maxf(v, 0.0) * 40.0)
 		p.modulate.a = clampf(1.0 - absf(v), 0.0, 1.0)
+		if it.get("drop", false):
+			_droplet(it, p, dt)
 		it.shine += dt * 0.9
 		p.shine = it.shine if it.shine < 1.3 else -1.0
 		(it.orb as Control).queue_redraw()
 		y += p.size.y + 14.0
+
+## Droplet entrance: a small bead of glass appears just under the top bar (above the card's
+## right side), drips down and swells into the full card; the bead it came from shrinks and
+## pinches off. Text fades in only once the glass has nearly reached its shape.
+func _droplet(it: Dictionary, p: GlassPanel, dt: float) -> void:
+	var e: float = (it.e as Spring).step(dt)
+	var m := Liquid.morph()
+	var sz := p.size
+	var origin := Vector2(sz.x - 64.0, -26.0)            # just below the status icons
+	var k := clampf(e, 0.0, 1.25)
+	if k >= 0.995 and (it.e as Spring).settled(0.002):
+		p.clear_morph()
+		it.drop = false
+		for c in p.get_children():
+			(c as CanvasItem).modulate.a = 1.0
+		return
+	var grow := clampf(k, 0.0, 1.0)
+	var a_size := Vector2(lerpf(46.0, sz.x, grow), lerpf(46.0, sz.y, grow)) * Vector2(1.0 + (k - grow) * 0.12, 1.0 - (k - grow) * 0.2)
+	var a_c := origin.lerp(sz * 0.5, clampf(grow * 1.15, 0.0, 1.0))
+	var a := Rect2(a_c - a_size * 0.5, a_size)
+	var br := lerpf(22.0, 0.0, clampf(grow * 1.6, 0.0, 1.0))
+	var b := Rect2(origin - Vector2(br, br), Vector2(br, br) * 2.0)
+	if br < 1.0:
+		b = Rect2(a.get_center() - Vector2(2, 2), Vector2(4, 4))
+	p.set_morph(a, b, minf(30.0, a_size.y * 0.5), br, 18.0 + 20.0 * m)
+	var ta := smoothstep(0.7, 1.0, grow)
+	for c in p.get_children():
+		(c as CanvasItem).modulate.a = ta

@@ -16,6 +16,9 @@ var _tab_w: Array[float] = []
 var _edge_l: Spring
 var _edge_r: Spring
 var _lens_squash: Spring
+var _going_right := true
+var _drop: LiquidDrop
+var _drop_s := 0.0
 var current := 0
 var _status: HBoxContainer
 var _net_icon: Icon
@@ -61,6 +64,9 @@ func _ready() -> void:
 		_tab_w.append(w)
 		x += w
 	_pill.size = Vector2(x + 10.0, 72)
+	# water-drop lens over the tab names (only visible while the pill is sliding)
+	_drop = LiquidDrop.new()
+	_pill.add_child(_drop)
 	_edge_l = Spring.make(_tab_x[0], 620.0, 36.0)
 	_edge_r = Spring.make(_tab_x[0] + _tab_w[0], 620.0, 36.0)
 	_lens_squash = Spring.preset(0.0, &"jelly")
@@ -104,10 +110,19 @@ func set_tab(i: int, instant := false) -> void:
 	var R := _tab_x[i] + _tab_w[i] - 6.0
 	# Leading edge is stiff and fast, trailing edge lags: liquid stretch.
 	var going_right := i > prev
-	_edge_l.stiffness = 260.0 if going_right else 760.0
-	_edge_l.damping = 24.0 if going_right else 38.0
-	_edge_r.stiffness = 760.0 if going_right else 260.0
-	_edge_r.damping = 38.0 if going_right else 24.0
+	_going_right = going_right
+	if Liquid.morph() <= 0.0:
+		# matte / morph off: a clean, plain slide
+		_edge_l.stiffness = 520.0
+		_edge_l.damping = 44.0
+		_edge_r.stiffness = 520.0
+		_edge_r.damping = 44.0
+	else:
+		var soft := Liquid.morph()
+		_edge_l.stiffness = lerpf(520.0, 200.0, soft) if going_right else 760.0
+		_edge_l.damping = lerpf(44.0, 22.0, soft) if going_right else 38.0
+		_edge_r.stiffness = 760.0 if going_right else lerpf(520.0, 200.0, soft)
+		_edge_r.damping = 38.0 if going_right else lerpf(44.0, 22.0, soft)
 	_edge_l.target = L
 	_edge_r.target = R
 	if instant:
@@ -172,6 +187,28 @@ func _process(dt: float) -> void:
 	_lens.position = Vector2(l, (72.0 - h) * 0.5)
 	_lens.size = Vector2(w, h)
 	_lens.radius = h * 0.5
+	# Liquid morphing: the pill keeps the new tab's size at its leading edge and the rest
+	# of it melts into a shrinking droplet that's pulled along behind (joined by a neck).
+	var m := Liquid.morph()
+	var tw := _tab_w[current] - 12.0
+	if m > 0.0 and w > tw + 6.0:
+		var head := Rect2((w - tw) if _going_right else 0.0, 0.0, tw, h)
+		var stretch := clampf((w - tw) / maxf(tw, 1.0), 0.0, 1.0)
+		var th := h * lerpf(1.0, 0.62, stretch * m)
+		var tl := minf(maxf(th, (w - tw) * 0.55), w - tw * 0.4)
+		var tail := Rect2(0.0 if _going_right else w - tl, (h - th) * 0.5, tl, th)
+		_lens.set_morph(head, tail, h * 0.5, th * 0.5, 14.0 + 22.0 * m)
+		if _drop_s > 0.01:
+			var off := _lens.position
+			_drop.set_morph(Rect2(off, _lens.size), Rect2(head.position + off, head.size), Rect2(tail.position + off, tail.size),
+					h * 0.5, th * 0.5, 14.0 + 22.0 * m)
+	else:
+		_lens.clear_morph()
+	var v := maxf(absf(_edge_l.velocity), absf(_edge_r.velocity))
+	var spd := clampf(v / 1500.0, 0.0, 1.0)
+	_drop_s = maxf(spd, _drop_s - dt * 3.5) if spd < _drop_s else lerpf(_drop_s, spd, minf(dt * 18.0, 1.0))
+	_drop.set_shape(Rect2(_lens.position, _lens.size), h * 0.5, _drop_s * Liquid.drop(),
+			Vector2(1.0 if _going_right else -1.0, 0.0))
 	_net_t += dt
 	if _net_t > 8.0:
 		_net_t = 0.0

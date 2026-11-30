@@ -86,6 +86,20 @@ func _on_config(key: String) -> void:
 	if key.begins_with("appearance.glass") or key.begins_with("appearance.glow"):
 		_push()
 
+## Liquid morphing: draw this glass as two rounded shapes melted together (a, b in this
+## panel's own coordinates, inside its rect). Call clear_morph() to go back to one shape.
+func set_morph(a: Rect2, b: Rect2, ra: float, rb: float, k := 26.0) -> void:
+	var c := size * 0.5
+	_set_param("morph", true)
+	_set_param("morph_a", Vector4(a.get_center().x - c.x, a.get_center().y - c.y, a.size.x * 0.5, a.size.y * 0.5))
+	_set_param("morph_b", Vector4(b.get_center().x - c.x, b.get_center().y - c.y, b.size.x * 0.5, b.size.y * 0.5))
+	_set_param("morph_ra", ra)
+	_set_param("morph_rb", rb)
+	_set_param("morph_k", k)
+
+func clear_morph() -> void:
+	_set_param("morph", false)
+
 func _layout() -> void:
 	_rect.position = Vector2(-MARGIN, -MARGIN)
 	_rect.size = size + Vector2(MARGIN, MARGIN) * 2.0

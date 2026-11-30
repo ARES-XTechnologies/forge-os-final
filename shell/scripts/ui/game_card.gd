@@ -5,17 +5,25 @@ extends Control
 ## pressed, and ripples sideways when a neighbour gains focus.
 
 const ART_SHADER := preload("res://shaders/card_art.gdshader")
+const REFLECT_SHADER := preload("res://shaders/card_reflection.gdshader")
+const REFL_PAD := Vector2(130.0, 8.0)   # reflection rect reaches this far around the card
+const REFL_H := 180.0                  # how far below the floor the reflection can reach
+const FLOOR_GAP := -1.0                # floor line: right where the swollen, lifted focused card rests
 
 var game: Dictionary = {}
 var kind := "game"            # game | all_games
 var focused := false
 var dim_others := 0.0         # set by the row: how much to dim when not focused
 var fade := 1.0               # scroll-edge fade, set by grids
+var reflect := false          # Home row: mirror the focused card on a glossy floor
 
 var _body: Control
 var _glass: GlassPanel
 var _art: ColorRect
 var _art_mat: ShaderMaterial
+var _refl: ColorRect
+var _refl_mat: ShaderMaterial
+var _refl_soft_for := -1
 var _name: Label
 var _badge: Icon
 var _progress: Control
@@ -58,6 +66,15 @@ func _ready() -> void:
 	s_nudge = Spring.preset(0.0, &"jelly")
 	s_appear = Spring.preset(0.0, &"bouncy")
 	s_dim = Spring.preset(0.0, &"smooth")
+
+	if reflect:
+		_refl = ColorRect.new()
+		_refl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_refl_mat = ShaderMaterial.new()
+		_refl_mat.shader = REFLECT_SHADER
+		_refl.material = _refl_mat
+		_refl.visible = false
+		add_child(_refl)
 
 	_body = Control.new()
 	_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -360,3 +377,52 @@ func _process(dt: float) -> void:
 			_art_mat.set_shader_parameter("shine", -1.0)
 			_glass.shine = -1.0
 	_body.modulate.a = fade
+	if _refl:
+		_update_reflection(fo)
+
+## The floor reflection follows the card exactly: its lift, its swell and squash, its sideways
+## ripple. Only the focused card shows it, and it crossfades as focus moves.
+func _update_reflection(fo: float) -> void:
+	var on := Config.get_b("appearance.card_reflection")
+	var st := clampf(fo, 0.0, 1.0) * fade * modulate.a if on else 0.0
+	_refl.visible = st > 0.01
+	if not _refl.visible:
+		return
+	var floor_y := size.y + FLOOR_GAP
+	var p := _body.pivot_offset
+	var sc := _body.scale
+	var bottom := _body.position.y + p.y + (size.y - p.y) * sc.y
+	var left := _body.position.x + p.x - p.x * sc.x
+	var gap := maxf(floor_y - bottom, 0.0)
+	_refl.position = Vector2(-REFL_PAD.x, floor_y - REFL_PAD.y)
+	_refl.size = Vector2(size.x + REFL_PAD.x * 2.0, REFL_H + REFL_PAD.y)
+	var m := _refl_mat
+	m.set_shader_parameter("size", _refl.size)
+	m.set_shader_parameter("card_pos", Vector2(left + REFL_PAD.x, REFL_PAD.y + gap))
+	m.set_shader_parameter("card_size", size * sc)
+	m.set_shader_parameter("scale", sc.x)
+	m.set_shader_parameter("floor_y", REFL_PAD.y)
+	m.set_shader_parameter("strength", st)
+	m.set_shader_parameter("style", ["mirror", "angled", "glow"].find(Config.get_s("appearance.reflection_style")))
+	var framed := Config.get_b("library.card_frames") or kind == "all_games"
+	m.set_shader_parameter("framed", framed)
+	m.set_shader_parameter("inset", INSET if framed else 0.0)
+	m.set_shader_parameter("radius", 26.0 if framed else 22.0)
+	# same artwork as the card (sharp near the floor, a pre-blurred copy further away)
+	var art_tex = _art_mat.get_shader_parameter("art")
+	var has: bool = _art_mat.get_shader_parameter("has_art") == true and art_tex != null
+	m.set_shader_parameter("has_art", has)
+	if has:
+		m.set_shader_parameter("art", art_tex)
+		m.set_shader_parameter("art_size", _art_mat.get_shader_parameter("art_size"))
+		var id: int = art_tex.get_instance_id()
+		if id != _refl_soft_for:
+			_refl_soft_for = id
+			var s := Art.soft_tex(art_tex)
+			m.set_shader_parameter("soft", s)
+			m.set_shader_parameter("has_soft", s != null)
+	m.set_shader_parameter("fallback_a", _art_mat.get_shader_parameter("fallback_a"))
+	m.set_shader_parameter("fallback_b", _art_mat.get_shader_parameter("fallback_b"))
+	var appid := int(game.get("appid", -1))
+	var pc: Color = Art.colors.get(appid, _art_mat.get_shader_parameter("fallback_b") if not has else Tokens.ACCENT)
+	m.set_shader_parameter("pool_color", pc)

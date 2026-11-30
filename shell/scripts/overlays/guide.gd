@@ -12,6 +12,7 @@ var _volume := 0.5
 func build() -> void:
 	from_offset = Vector2(640, 0)
 	open_scale = 1.0
+	blob_from = Vector2(0.92, 0.04)
 	_sheet = GlassPanel.new()
 	_sheet.name = "content"
 	_sheet.radius = 44

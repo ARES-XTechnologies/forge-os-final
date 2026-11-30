@@ -23,6 +23,7 @@ float sd_round_box(vec2 p, vec2 b, float r) {
 }
 
 void fragment() {
+	float mod_a = COLOR.a;
 	vec2 px = UV * size;
 	float d = sd_round_box(px - size * 0.5, size * 0.5, radius);
 	float mask = clamp(0.5 - d, 0.0, 1.0);
@@ -53,5 +54,5 @@ void fragment() {
 		col += vec3(exp(-diag * diag * 60.0) * 0.28);
 	}
 	col *= 1.0 - dim;
-	COLOR = vec4(col, mask * opacity);
+	COLOR = vec4(col, mask * opacity * mod_a);
 }

@@ -53,9 +53,32 @@ uniform int glow_mode = 0;                // 0 adaptive, 1 accent, 2 gold, 3 ice
 uniform bool glow_motion = true;
 uniform float glow_seed = 0.0;            // per-panel phase so lights don't move in lockstep
 
+// Liquid morphing: the glass can be two rounded shapes melted together (like two drops
+// of liquid joined by a neck). A and B are centre/half-size in px relative to the rect centre.
+uniform bool morph = false;
+uniform vec4 morph_a = vec4(0.0);
+uniform vec4 morph_b = vec4(0.0);
+uniform float morph_ra = 20.0;
+uniform float morph_rb = 20.0;
+uniform float morph_k = 24.0;
+
 float sd_round_box(vec2 p, vec2 b, float r) {
 	vec2 q = abs(p) - b + vec2(r);
 	return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+// polynomial smooth minimum: the "neck" between the two shapes
+float smin(float a, float b, float k) {
+	float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+	return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+float shape_sd(vec2 p, vec2 half_panel, float r) {
+	if (!morph)
+		return sd_round_box(p, half_panel, r);
+	float da = sd_round_box(p - morph_a.xy, morph_a.zw, min(morph_ra, min(morph_a.z, morph_a.w)));
+	float db = sd_round_box(p - morph_b.xy, morph_b.zw, min(morph_rb, min(morph_b.z, morph_b.w)));
+	return smin(da, db, morph_k);
 }
 
 vec3 hue(float h) {
@@ -92,12 +115,14 @@ float orbit(float ang) {
 }
 
 void fragment() {
+	// fade with the node's (and its parents') modulate, like every other control
+	float mod_a = COLOR.a;
 	vec2 px = UV * size;
 	vec2 half_panel = size * 0.5 - vec2(margin);
 	vec2 c = size * 0.5;
 	vec2 p = px - c;
 	float r = min(radius, min(half_panel.x, half_panel.y));
-	float d = sd_round_box(p, half_panel, r);
+	float d = shape_sd(p, half_panel, r);
 	vec2 spx = SCREEN_PIXEL_SIZE;
 	float ang = atan(p.y / max(half_panel.y, 1.0), p.x / max(half_panel.x, 1.0));
 	float gb = clamp(glass_brightness, 0.0, 2.0);
@@ -105,8 +130,8 @@ void fragment() {
 	// Surface normal from the SDF gradient (outward-pointing).
 	vec2 e = vec2(1.0, 0.0);
 	vec2 n = normalize(vec2(
-		sd_round_box(p + e.xy, half_panel, r) - sd_round_box(p - e.xy, half_panel, r),
-		sd_round_box(p + e.yx, half_panel, r) - sd_round_box(p - e.yx, half_panel, r)) + 1e-5);
+		shape_sd(p + e.xy, half_panel, r) - shape_sd(p - e.xy, half_panel, r),
+		shape_sd(p + e.yx, half_panel, r) - shape_sd(p - e.yx, half_panel, r)) + 1e-5);
 
 	float gl = glow_on ? glow_strength : 0.0;
 	vec3 gcol = vec3(0.0);
@@ -140,7 +165,7 @@ void fragment() {
 	vec4 outside = vec4(0.0);
 	{
 		float dd = max(d, 0.0);
-		float sd = sd_round_box(p - vec2(0.0, 10.0 + 6.0 * focus), half_panel, r);
+		float sd = shape_sd(p - vec2(0.0, 10.0 + 6.0 * focus), half_panel, r);
 		float sh = exp(-max(sd, 0.0) / (16.0 + 10.0 * focus)) * shadow * 0.30;
 		float halo = exp(-dd / 10.0) * focus * 0.50 + exp(-dd / 30.0) * focus * 0.16;
 		float bloom = (exp(-dd / 3.5) * 0.55 + exp(-dd / 14.0) * 0.22) * glevel * (layered ? 0.35 : 1.0);
@@ -153,10 +178,11 @@ void fragment() {
 		outside = vec4(col, a * opacity);
 	}
 	if (cover <= 0.0) {
-		COLOR = outside;
+		COLOR = vec4(outside.rgb, outside.a * mod_a);
 	} else {
 	// --- inside the panel ----------------------------------------------------------
 	float bev = min(bevel, min(half_panel.x, half_panel.y));
+	if (morph) bev = min(bevel, min(min(morph_a.z, morph_a.w), max(min(morph_b.z, morph_b.w), 8.0)) + 6.0);
 	float h = clamp(-d / bev, 0.0, 1.0);          // 0 at the rim, 1 on the flat top
 	float z = sqrt(1.0 - (1.0 - h) * (1.0 - h));   // convex profile
 	float slope = 1.0 - z;                          // steep at the rim
@@ -248,6 +274,6 @@ void fragment() {
 	float ia = inside.a * aa;
 	float oa = outside.a * (1.0 - ia);
 	float ta = ia + oa;
-	COLOR = vec4((inside.rgb * ia + outside.rgb * oa) / max(ta, 0.0001), ta);
+	COLOR = vec4((inside.rgb * ia + outside.rgb * oa) / max(ta, 0.0001), ta * mod_a);
 	}
 }

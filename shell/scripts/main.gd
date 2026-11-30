@@ -174,6 +174,8 @@ func _dev_args() -> void:
 			"days": [{"date": "2026-11-28", "hi": 29.0, "lo": 18.0, "code": 2, "rain": 20}, {"date": "2026-11-29", "hi": 30.0, "lo": 19.0, "code": 0, "rain": 5},
 				{"date": "2026-11-30", "hi": 27.0, "lo": 18.0, "code": 61, "rain": 70}, {"date": "2026-12-01", "hi": 26.0, "lo": 17.0, "code": 95, "rain": 80}]}
 		Weather.updated.emit()
+	if args.has("--fake-pads"):
+		Haptix._scan_done("PAD /dev/input/event7\tbluetooth\t0\t3537:100b\tGameSir-Cyclone 2\nNOTE /dev/input/event7 connected over Bluetooth in a mode that has no vibration\nPAD /dev/input/event9\tusb\t1\t045e:028e\tXbox 360 Wireless Receiver\nEND 2\n", Callable())
 	await get_tree().create_timer(minf(after, 1.0)).timeout
 	if tab >= 0:
 		shell.go_tab(tab)
@@ -193,6 +195,11 @@ func _dev_args() -> void:
 			Shellbus.notify({"title": "Updating FORGE OS", "body": "Keep the console on. It restarts by itself when done.", "icon": "update", "color": Tokens.ACCENT, "duration": 8.0})
 			Shellbus.notify({"title": "FORGE OS updated", "body": "Drivers update next time. Restarting the console UI…", "icon": "check", "color": Tokens.OK})
 		"lock": shell.lock()
+		"update":
+			Updater.latest = "v1.5.1"
+			Updater.phase = 3
+			Updater.status = "Installing…"
+			shell.push_overlay(UpdateScreen.new())
 		"setup": shell.open_setup()
 		"profiles": shell.open_profiles(true)
 		"downloads": shell.open_downloads()
@@ -223,7 +230,13 @@ func _dev_args() -> void:
 	for k in keys:
 		await get_tree().create_timer(0.12).timeout
 		Nav._fire(StringName(k))
-	await get_tree().create_timer(maxf(0.2, after - minf(after, 1.0))).timeout
+	# --slow=N: play the next moment N times slower (to capture an animation mid-way)
+	var slow := false
+	for a in args:
+		if a.begins_with("--slow="):
+			Engine.time_scale = 1.0 / maxf(float(a.substr(7)), 1.0)
+			slow = true
+	await get_tree().create_timer(maxf(0.03, after - minf(after, 1.0)), true, false, slow).timeout
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(shot)
 	print("FORGE: saved ", shot)

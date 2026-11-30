@@ -8,6 +8,7 @@ var _widgets: Array[GlassWidget] = []
 var _on_home := true
 var _vis: Spring
 var cover_alpha := 1.0           # set by the shell: full-screen pages hide the widgets
+var ingame := false              # a game or app is running: widgets are fully hidden
 const COL_W := 252.0
 const GAP := 18.0
 
@@ -84,6 +85,12 @@ func _layout_at(s: float, apply: bool) -> bool:
 	return fits
 
 func _process(dt: float) -> void:
+	if ingame:
+		# Never drawn over a game or app (the shell sits on top of it as an overlay).
+		_vis.snap(0.0)
+		modulate.a = 0.0
+		visible = false
+		return
 	var v := _vis.step(dt) * cover_alpha
 	modulate.a = clampf(v, 0.0, 1.0)
 	visible = v > 0.01

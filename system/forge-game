@@ -16,19 +16,44 @@ descendants() {
 }
 
 roots() {
+	local p
 	case "$1" in
-		pid:*) echo "${1#pid:}" ;;
-		match:*) pgrep -f -- "${1#match:}" ;;
-		*) pgrep -f "AppId=$1( |$)" 2>/dev/null || pgrep -f "SteamLaunch AppId=$1" ;;
+		pid:*)
+			p="${1#pid:}"
+			# never pid 0/1 (that would mean "everything"), never a non-number
+			[[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && echo "$p"
+			;;
+		match:*)
+			[ -n "${1#match:}" ] && pgrep -f -- "${1#match:}"
+			;;
+		*)
+			[[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -gt 0 ] || return 0
+			pgrep -f "AppId=$1( |$)" 2>/dev/null || pgrep -f "SteamLaunch AppId=$1"
+			;;
 	esac
 }
 
+# Processes that must never be paused or closed: init, this script, the console UI
+# (Godot), Steam itself, gamescope, the session and audio.
+protected() {
+	local p=$1 comm
+	[ "$p" -le 1 ] && return 0
+	[ "$p" = "$$" ] && return 0
+	comm=$(cat "/proc/$p/comm" 2>/dev/null) || return 0
+	case "$comm" in
+		godot*|Godot*|steam|steamwebhelper|gamescope*|Xwayland|forge-*|pipewire*|wireplumber|systemd*|dbus*|sh|bash) return 0 ;;
+	esac
+	return 1
+}
+
 all_pids() {
-	local r
+	local r p
 	for r in $(roots "$1"); do
 		echo "$r"
 		descendants "$r"
-	done | sort -u
+	done | sort -u | while read -r p; do
+		protected "$p" || echo "$p"
+	done
 }
 
 case "${1:-}" in

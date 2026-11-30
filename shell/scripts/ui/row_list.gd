@@ -11,6 +11,9 @@ var _lens: GlassPanel
 var _lens_y: Spring
 var _lens_h: Spring
 var _lens_a: Spring
+var _lens_t: Spring        # the "tail" of the liquid highlight (lags behind, then melts in)
+var _drop: LiquidDrop
+var _drop_s := 0.0
 var _scroll: Spring
 var _clip: Control
 
@@ -59,7 +62,11 @@ func _ready() -> void:
 	_lens_y = Spring.preset(0.0, &"snappy")
 	_lens_h = Spring.preset(84.0, &"bouncy")
 	_lens_a = Spring.preset(0.0, &"smooth")
+	_lens_t = Spring.make(42.0, 150.0, 22.0)
 	_scroll = Spring.make(0.0, 240.0, 28.0)
+	# water-drop lens: drawn after every row, so it can magnify the text under the highlight
+	_drop = LiquidDrop.new()
+	add_child(_drop)
 
 func set_rows(list: Array) -> void:
 	for r in rows:
@@ -101,9 +108,11 @@ func _apply(instant := false) -> void:
 	var r := rows[index]
 	_lens_y.target = r.position.y
 	_lens_h.target = r.row_height
+	_lens_t.target = r.position.y + r.row_height * 0.5
 	if instant:
 		_lens_y.snap(r.position.y)
 		_lens_h.snap(r.row_height)
+		_lens_t.snap(r.position.y + r.row_height * 0.5)
 	# keep focused row in the middle band of the view
 	var view := size.y
 	var want := _scroll.target
@@ -152,11 +161,34 @@ func _process(dt: float) -> void:
 	var sy := _scroll.step(dt)
 	_content.position.y = sy
 	var ly := _lens_y.step(dt)
-	var lh := _lens_h.step(dt)
-	_lens.position = Vector2(0, ly)
-	_lens.size = Vector2(size.x, maxf(lh, 40.0))
+	var lh := maxf(_lens_h.step(dt), 40.0)
+	var lt := _lens_t.step(dt)
+	var head := Rect2(0, ly, size.x, lh)
+	# Liquid morphing: a lagging tail stretches out behind the highlight and necks into it
+	var m := Liquid.morph()
+	var tail_c := lerpf(head.get_center().y, lt, m)
+	var box := head
+	if m > 0.0 and absf(tail_c - head.get_center().y) > 1.5:
+		var tail := Liquid.tail_rect(head, Vector2(size.x * 0.5, tail_c), true)
+		box = head.merge(tail)
+		_lens.position = box.position
+		_lens.size = box.size
+		_lens.set_morph(Rect2(head.position - box.position, head.size), Rect2(tail.position - box.position, tail.size),
+				_lens.radius, _lens.radius, 18.0 + 22.0 * m)
+		if _drop_s > 0.01:
+			_drop.set_morph(Rect2(box.position + Vector2(0, sy), box.size), Rect2(head.position + Vector2(0, sy), head.size),
+					Rect2(tail.position + Vector2(0, sy), tail.size), _lens.radius, _lens.radius, 18.0 + 22.0 * m)
+	else:
+		_lens.clear_morph()
+		_lens.position = head.position
+		_lens.size = head.size
 	_lens.glass_opacity = clampf(_lens_a.step(dt), 0.0, 1.0)
 	_lens.visible = _lens.glass_opacity > 0.01
+	# Water-drop lens: only while the highlight is sliding, strength follows its speed
+	var spd := clampf(absf(_lens_y.velocity) / 900.0, 0.0, 1.0)
+	_drop_s = maxf(spd, _drop_s - dt * 3.5) if spd < _drop_s else lerpf(_drop_s, spd, minf(dt * 18.0, 1.0))
+	_drop.set_shape(Rect2(box.position + Vector2(0, sy), box.size), _lens.radius,
+			_drop_s * Liquid.drop() * _lens.glass_opacity, Vector2(0, signf(_lens_y.velocity)))
 	for r in rows:
 		r.size.x = size.x
 		var y := r.position.y + sy

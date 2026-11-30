@@ -23,6 +23,13 @@
  * Usage:  forge-haptix [--mode cinematic|competitive] [--strength 0..2] [--spatial 0|1]
  *                      [--hd 0|1] [--triggers 0|1] [--moments 0|1] [--test file.f32]
  * Output (stdout, one line each): READY, DEVICES <n> HD <0|1>, MOMENT <score>
+ *
+ * Diagnostics (Settings > haptiX > Controllers):
+ *   forge-haptix --list          one line per controller:
+ *                                PAD <path>\t<bus usb|bluetooth|other>\t<rumble 0|1>\t<vid:pid>\t<name>
+ *                                (rumble 0 with a reason: PAD ... then NOTE <path> <why>)
+ *   forge-haptix --pulse <path>  play a short test vibration on one controller:
+ *                                PULSE OK | PULSE FAIL <reason>
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -562,7 +569,85 @@ static FILE *open_capture(void) {
 	return f;
 }
 
+/* ------------------------------------------------------------------ diagnostics */
+static const char *bus_name(int b) {
+	return b == BUS_USB ? "usb" : b == BUS_BLUETOOTH ? "bluetooth" : "other";
+}
+
+/* Every real game controller (has buttons + sticks), whether it can rumble or not. */
+static int diag_list(void) {
+	DIR *d = opendir("/dev/input");
+	if (!d) { printf("ERROR no /dev/input\n"); return 1; }
+	struct dirent *de;
+	int n = 0;
+	while ((de = readdir(d))) {
+		if (strncmp(de->d_name, "event", 5)) continue;
+		char path[64];
+		snprintf(path, sizeof path, "/dev/input/%s", de->d_name);
+		int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+		int ro = 0;
+		if (fd < 0) { fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC); ro = 1; }
+		if (fd < 0) continue;
+		unsigned long keys[(KEY_CNT + BITS_PER_LONG - 1) / BITS_PER_LONG] = {0};
+		unsigned long ff[(FF_CNT + BITS_PER_LONG - 1) / BITS_PER_LONG] = {0};
+		struct input_id iid;
+		char name[128] = "", phys[64] = "";
+		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
+		/* a gamepad has a south/A button or a joystick trigger button */
+		if (!TEST_BIT(BTN_SOUTH, keys) && !TEST_BIT(BTN_TRIGGER, keys)) { close(fd); continue; }
+		ioctl(fd, EVIOCGID, &iid);
+		ioctl(fd, EVIOCGNAME(sizeof name), name);
+		ioctl(fd, EVIOCGPHYS(sizeof phys), phys);
+		if (iid.bustype == BUS_VIRTUAL || phys[0] == 0 || strcasestr(name, "forge") || strcasestr(name, "steam virtual")) { close(fd); continue; }
+		int rumble = ioctl(fd, EVIOCGBIT(EV_FF, sizeof ff), ff) >= 0 && TEST_BIT(FF_RUMBLE, ff);
+		for (char *c = name; *c; c++) if (*c == '\t' || *c == '\n') *c = ' ';
+		printf("PAD %s\t%s\t%d\t%04x:%04x\t%s\n", path, bus_name(iid.bustype), rumble, iid.vendor, iid.product, name);
+		if (!rumble)
+			printf("NOTE %s %s\n", path, iid.bustype == BUS_BLUETOOTH ?
+				"connected over Bluetooth in a mode that has no vibration" : "this mode reports no vibration motors");
+		else if (ro)
+			printf("NOTE %s no permission to send vibration (input group / udev rule)\n", path);
+		close(fd);
+		n++;
+	}
+	closedir(d);
+	printf("END %d\n", n);
+	return 0;
+}
+
+/* A short, unmistakable test: strong-weak-strong. */
+static int diag_pulse(const char *path) {
+	int fd = open(path, O_RDWR | O_CLOEXEC);
+	if (fd < 0) { printf("PULSE FAIL can't open (%s)\n", strerror(errno)); return 1; }
+	unsigned long ff[(FF_CNT + BITS_PER_LONG - 1) / BITS_PER_LONG] = {0};
+	if (ioctl(fd, EVIOCGBIT(EV_FF, sizeof ff), ff) < 0 || !TEST_BIT(FF_RUMBLE, ff)) {
+		printf("PULSE FAIL controller has no vibration in this mode\n"); close(fd); return 1;
+	}
+	const float steps[][3] = {{1.0f, 0.4f, 180}, {0.0f, 0.0f, 90}, {0.35f, 1.0f, 140}, {0.0f, 0.0f, 90}, {1.0f, 1.0f, 260}};
+	struct ff_effect e;
+	memset(&e, 0, sizeof e);
+	e.type = FF_RUMBLE;
+	e.id = -1;
+	for (unsigned i = 0; i < sizeof steps / sizeof steps[0]; i++) {
+		e.u.rumble.strong_magnitude = (uint16_t)(steps[i][0] * 65535.0f);
+		e.u.rumble.weak_magnitude = (uint16_t)(steps[i][1] * 65535.0f);
+		e.replay.length = (uint16_t)steps[i][2];
+		if (ioctl(fd, EVIOCSFF, &e) < 0) { printf("PULSE FAIL driver refused the effect (%s)\n", strerror(errno)); close(fd); return 1; }
+		struct input_event ev;
+		memset(&ev, 0, sizeof ev);
+		ev.type = EV_FF; ev.code = e.id; ev.value = 1;
+		if (write(fd, &ev, sizeof ev) < 0) { printf("PULSE FAIL couldn't play (%s)\n", strerror(errno)); close(fd); return 1; }
+		usleep((useconds_t)steps[i][2] * 1000);
+	}
+	ioctl(fd, EVIOCRMFF, e.id);
+	close(fd);
+	printf("PULSE OK\n");
+	return 0;
+}
+
 int main(int argc, char **argv) {
+	if (argc >= 2 && !strcmp(argv[1], "--list")) return diag_list();
+	if (argc >= 3 && !strcmp(argv[1], "--pulse")) return diag_pulse(argv[2]);
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
 		if (!strcmp(a, "--mode")) { opt_competitive = !strcmp(v, "competitive"); i++; }

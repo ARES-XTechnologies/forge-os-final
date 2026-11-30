@@ -275,6 +275,10 @@ func _build_rows(id: String) -> Array:
 				SettingRow.slider("Colour split", "appearance.glass_dispersion", 0.0, 2.0, 0.1, pct, "palette"),
 				SettingRow.slider("Tint", "appearance.glass_tint", 0.0, 0.3, 0.02, func(v): return "%d%%" % int(float(v) / 0.3 * 100.0), "palette"),
 				SettingRow.slider("Glass brightness", "appearance.glass_brightness", 0.0, 2.0, 0.1, pct, "sparkle", "How light or dark every glass surface looks"),
+				SettingRow.toggle("Liquid morphing", "appearance.morph", "sparkle", "Glass stretches, necks and melts as it moves; popups pour out like drops. Off: a plain slide"),
+				SettingRow.toggle("Water-drop lens", "appearance.drop", "sparkle", "While a highlight slides, the text under it swells like it's under a drop of water"),
+				SettingRow.toggle("Card reflection", "appearance.card_reflection", "image", "The selected game is mirrored on a glossy floor on Home"),
+				SettingRow.choice("Reflection style", "appearance.reflection_style", [["angled", "Angled"], ["glow", "Soft glow"], ["mirror", "Mirror"]], "image", "Angled: a floor seen at an angle. Soft glow: just its light. Mirror: a clear copy"),
 				SettingRow.header("Contour glow"),
 				SettingRow.toggle("Contour glow", "appearance.glow", "sparkle", "A line of light around the edge of every glass surface"),
 				SettingRow.choice("Glow colour", "appearance.glow_color", [["adaptive", "Adaptive"], ["accent", "Accent"], ["gold", "Gold"], ["ice", "Ice"], ["rainbow", "Rainbow"]], "palette", "Adaptive picks up the colours behind the glass"),
@@ -428,7 +432,7 @@ func _build_rows(id: String) -> Array:
 						Haptix.ui(k)
 						await get_tree().create_timer(0.45).timeout, "play", "A quick demo of the menu haptics"),
 				SettingRow.info("Status", func(): return st, "info"),
-			]
+			] + _haptix_pads()
 		"controllers":
 			var rows3: Array = [SettingRow.header("Connected")]
 			var pads := Input.get_connected_joypads()
@@ -530,8 +534,44 @@ func _build_rows(id: String) -> Array:
 			]
 	return []
 
+## Settings > haptiX > Controllers: what each controller supports and a test button,
+## with a plain fix when it can't vibrate (e.g. a pad connected over Bluetooth).
+func _haptix_pads() -> Array:
+	var rows: Array = [SettingRow.header("Controllers")]
+	if not Haptix.available():
+		rows.append(SettingRow.info("Controller check", func(): return "Needs a FORGE system update", "controller"))
+		return rows
+	if not Haptix.scanned:
+		rows.append(SettingRow.info("Looking for controllers…", func(): return "", "controller"))
+		return rows
+	if Haptix.pads.is_empty():
+		rows.append(SettingRow.info("No controller found", func(): return "", "controller"))
+	for p in Haptix.pads:
+		var pad: Dictionary = p
+		var sub := "%s · %s" % [pad.conn, "vibration supported" if pad.rumble else "no vibration in this mode"]
+		if pad.hint != "":
+			sub = str(pad.hint)
+		rows.append(SettingRow.action(str(pad.name), func():
+			if not pad.rumble:
+				shell.toast(str(pad.hint), "info", Tokens.WARN)
+				return
+			Haptix.test_pad(str(pad.path), func(ok: bool, msg: String):
+				if ok:
+					shell.toast("%s: feel that?" % pad.name, "controller", Tokens.OK)
+				else:
+					shell.toast("Test failed: %s" % msg, "info", Tokens.BAD)),
+			"controller", sub, func(): return "Test" if pad.rumble else "Not supported"))
+	rows.append(SettingRow.action("Check again", func():
+		Haptix.scanned = false
+		_rebuild_if("haptix")
+		Haptix.scan(func(): _rebuild_if("haptix")), "restart", "Log: ~/.local/share/forge/logs/haptix.log"))
+	return rows
+
 func _fetch_async(id: String, force := false) -> void:
 	match id:
+		"haptix":
+			if not Haptix.scanned or force:
+				Haptix.scan(func(): _rebuild_if(id))
 		"audio":
 			Sys.audio_status(func(st):
 				_audio = st

@@ -90,6 +90,7 @@ apply() {   # appid
 	RH=$(( H * pm / 1000 / 2 * 2 ))
 	idx=$(server_index)
 	# FSR filter (3 = FSR in gamescope), default sharpness, then the smaller game screen.
+	: > "$MARK" 2>/dev/null
 	setprop GAMESCOPE_SCALING_FILTER 3
 	setprop GAMESCOPE_FSR_SHARPNESS 2
 	if setprop GAMESCOPE_XWAYLAND_MODE_CONTROL "$idx,$RW,$RH,0"; then
@@ -106,6 +107,10 @@ apply() {   # appid
 
 reset() {
 	local W H
+	# Only undo FSR if it was switched on. Touching gamescope's scaling when nothing was
+	# changed is pointless, and on some drivers (NVIDIA) it can crash gamescope.
+	[ -e "$MARK" ] || return 0
+	rm -f "$MARK"
 	read -r W H < <(output_size)
 	setprop GAMESCOPE_SCALING_FILTER 0
 	# gamescope reads this setting when it gets round to it, so give it a moment between the
@@ -116,6 +121,7 @@ reset() {
 	[ "$1" = quiet ] || log "back to native ${W}x${H}"
 }
 
+MARK="${XDG_RUNTIME_DIR:-/tmp}/forge-fsr.active"
 APPID="${SteamAppId:-${STEAM_COMPAT_APP_ID:-${FORGE_APPID:-}}}"
 
 case "$1" in

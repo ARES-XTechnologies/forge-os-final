@@ -63,7 +63,10 @@ func start(k: float) -> void:
 		"--hd", "1" if Config.get_b("haptix.hd") else "0",
 		"--triggers", "1" if Config.get_b("haptix.triggers") else "0",
 		"--moments", "1" if Config.get_b("capture.moments") else "0"])
-	var r := OS.execute_with_pipe(_engine, args)
+	# The engine's own messages (controllers found, problems) go to the haptiX log.
+	_log("start: " + " ".join(args))
+	var cmd := "exec %s %s 2>>%s" % [_q(_engine), " ".join(Array(args).map(func(a): return _q(str(a)))), _q(log_path())]
+	var r := OS.execute_with_pipe("/bin/sh", PackedStringArray(["-c", cmd]))
 	if r.is_empty() or r.get("stdio") == null:
 		return
 	_pipe = r["stdio"]
@@ -107,6 +110,121 @@ func _on_line(line: String) -> void:
 			status_changed.emit()
 		"MOMENT":
 			moment.emit(float(p[1]) if p.size() > 1 else 0.0)
+
+# ------------------------------------------------------------------ diagnostics
+## Controllers as the system sees them, for Settings > haptiX > Controllers:
+## [{path, name, conn ("USB cable" | "2.4 GHz dongle" | "Bluetooth" | "Other"), rumble, note, id}]
+var pads: Array = []
+var scanned := false
+var _scan_thread: Thread = null
+
+static func _q(s: String) -> String:
+	return "'" + s.replace("'", "'\\''") + "'"
+
+func log_path() -> String:
+	var home := OS.get_environment("HOME")
+	var dir := (home if home != "" else OS.get_user_data_dir()).path_join(".local/share/forge/logs")
+	DirAccess.make_dir_recursive_absolute(dir)
+	return dir.path_join("haptix.log")
+
+func _log(text: String) -> void:
+	var p := log_path()
+	var f := FileAccess.open(p, FileAccess.READ_WRITE) if FileAccess.file_exists(p) else FileAccess.open(p, FileAccess.WRITE)
+	if f == null:
+		return
+	# keep the log small: start over past 256 KB
+	if f.get_length() > 262144:
+		f.close()
+		f = FileAccess.open(p, FileAccess.WRITE)
+		if f == null:
+			return
+	f.seek_end()
+	f.store_line("[%s] %s" % [Time.get_datetime_string_from_system(), text])
+	f.close()
+
+## Look for controllers (on a worker thread); `done` is called on the main thread.
+func scan(done: Callable = Callable()) -> void:
+	if not available():
+		pads = []
+		scanned = true
+		if done.is_valid():
+			done.call()
+		return
+	if _scan_thread != null:
+		return
+	_scan_thread = Thread.new()
+	_scan_thread.start(func():
+		var out := []
+		OS.execute(_engine, PackedStringArray(["--list"]), out, true)
+		_scan_done.call_deferred(out[0] if not out.is_empty() else "", done))
+
+func _scan_done(text: String, done: Callable) -> void:
+	if _scan_thread != null:
+		_scan_thread.wait_to_finish()
+		_scan_thread = null
+	var list := []
+	var notes := {}
+	for line in text.split("\n", false):
+		if line.begins_with("PAD "):
+			var f := line.substr(4).split("\t")
+			if f.size() < 5:
+				continue
+			list.append({"path": f[0], "bus": f[1], "rumble": f[2] == "1", "id": f[3], "name": f[4]})
+		elif line.begins_with("NOTE "):
+			var sp := line.substr(5).split(" ", false, 1)
+			if sp.size() == 2:
+				notes[sp[0]] = sp[1]
+	for p in list:
+		p["conn"] = _conn(p)
+		p["note"] = notes.get(p.path, "")
+		p["hint"] = _hint(p)
+	pads = list
+	scanned = true
+	_log("scan: " + (", ".join(list.map(func(p): return "%s [%s, %s, rumble %s]" % [p.name, p.conn, p.id, "yes" if p.rumble else "no"])) if not list.is_empty() else "no controllers"))
+	status_changed.emit()
+	if done.is_valid():
+		done.call()
+
+static func _conn(p: Dictionary) -> String:
+	match str(p.bus):
+		"bluetooth":
+			return "Bluetooth"
+		"usb":
+			var n := str(p.name).to_lower()
+			for w in ["wireless", "receiver", "dongle", "2.4", "adapter"]:
+				if w in n:
+					return "2.4 GHz dongle"
+			return "USB cable"
+	return "Other"
+
+## A plain-language fix when a controller can't vibrate.
+static func _hint(p: Dictionary) -> String:
+	if p.rumble:
+		if "permission" in str(p.get("note", "")):
+			return "Found, but FORGE isn't allowed to vibrate it. Run a FORGE system update."
+		return ""
+	var n := str(p.name).to_lower()
+	if p.bus == "bluetooth":
+		if "gamesir" in n or "cyclone" in n or "nova" in n or "t4" in n:
+			return "GameSir pads have no vibration over Bluetooth on Linux. Use the 2.4 GHz dongle or a USB cable in XInput mode (Home light green; hold View + Menu to switch)."
+		return "This controller has no vibration over Bluetooth in its current mode. Try its USB cable or wireless dongle, or switch it to XInput / Xbox mode."
+	return "Its current mode has no vibration. Switch it to XInput / Xbox mode (see its manual), or try another cable."
+
+## Play a short test vibration on one controller. done(ok: bool, message: String)
+func test_pad(path: String, done: Callable) -> void:
+	var th := Thread.new()
+	th.start(func():
+		var out := []
+		OS.execute(_engine, PackedStringArray(["--pulse", path]), out, true)
+		var s: String = out[0].strip_edges() if not out.is_empty() else "PULSE FAIL no answer from haptiX"
+		_test_done.call_deferred(th, path, s, done))
+
+func _test_done(th: Thread, path: String, s: String, done: Callable) -> void:
+	th.wait_to_finish()
+	var ok := s.begins_with("PULSE OK")
+	var msg := "Vibrating" if ok else s.trim_prefix("PULSE FAIL").strip_edges()
+	_log("test %s: %s" % [path, s])
+	done.call(ok, msg)
 
 func _exit_tree() -> void:
 	if _pid > 0:

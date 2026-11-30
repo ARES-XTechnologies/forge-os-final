@@ -11,6 +11,7 @@ var notes := ""
 var busy := false
 var progress := 0.0
 var status := ""
+var phase := 0               # 0 idle, 1 downloading, 2 unpacking, 3 installing, 4 restarting, -1 failed
 var _zip_url := ""
 var _check_t := 0.0
 var staging := OS.get_environment("HOME") + "/.local/share/forge/update"
@@ -117,9 +118,11 @@ func install() -> void:
 			check(func(ok): if ok: install())
 		return
 	busy = true
+	phase = 1
 	status = "Downloading %s…" % latest
 	progress = 0.0
 	state_changed.emit()
+	_show_screen()
 	DirAccess.make_dir_recursive_absolute(staging)
 	var zip_path := staging + "/update.zip"
 	var req := HTTPRequest.new()
@@ -141,6 +144,7 @@ func install() -> void:
 		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 			_fail("Download failed. Check the internet connection.")
 			return
+		phase = 2
 		status = "Unpacking…"
 		state_changed.emit()
 		var me := weakref(self)
@@ -190,9 +194,9 @@ func _unpacked(err: String) -> void:
 	if err != "":
 		_fail(err)
 		return
+	phase = 3
 	status = "Updating the system: FORGE, drivers, Steam and packages. This can take a few minutes…"
 	state_changed.emit()
-	Shellbus.notify({"title": "Updating FORGE OS", "body": "Keep the console on. It restarts by itself when done.", "icon": "update", "color": Tokens.ACCENT, "duration": 8.0})
 	Sys.run("sudo", ["-n", "/usr/lib/forge/forge-helper", "apply-update"], func(t: String, c: int):
 		if c != 0:
 			_fail("The update couldn't finish, so FORGE stayed on the previous version. Check the internet connection and try again.")
@@ -201,11 +205,11 @@ func _unpacked(err: String) -> void:
 		Config.set_v("update.available", "")
 		Config.save_now()
 		var reboot := t.contains("REBOOT")
-		status = "Updated. Restarting…"
-		state_changed.emit()
+		phase = 4
 		var later := t.contains("PACKAGES_LATER")
-		Shellbus.notify({"title": "FORGE OS updated", "body": ("Drivers update next time. " if later else "") + ("Restarting the console…" if reboot else "Restarting the console UI…"), "icon": "check", "color": Tokens.OK})
-		await get_tree().create_timer(2.5).timeout
+		status = ("Drivers update next time. " if later else "") + ("Restarting the console…" if reboot else "Restarting…")
+		state_changed.emit()
+		await get_tree().create_timer(3.0).timeout
 		if reboot:
 			Sys.power("reboot")         # new kernel or drivers: a full restart loads them
 		else:
@@ -213,9 +217,18 @@ func _unpacked(err: String) -> void:
 
 func _fail(msg: String) -> void:
 	busy = false
+	phase = -1
 	status = msg
 	state_changed.emit()
-	Shellbus.notify({"title": "Update didn't finish", "body": msg, "icon": "update", "color": Tokens.BAD})
+	# the update screen shows the message; a toast too in case it isn't open
+	if get_tree().get_first_node_in_group("forge_update_screen") == null:
+		Shellbus.notify({"title": "Update didn't finish", "body": msg, "icon": "update", "color": Tokens.BAD})
+
+## The full-screen "Updating FORGE OS · Don't turn off your console" screen.
+func _show_screen() -> void:
+	var shell := get_tree().get_first_node_in_group("forge_shell")
+	if shell and get_tree().get_first_node_in_group("forge_update_screen") == null:
+		shell.push_overlay(UpdateScreen.new())
 
 func rollback() -> void:
 	Shellbus.notify({"title": "Going back to the previous version", "body": "This can take a few minutes. The console restarts by itself.", "icon": "restart", "color": Tokens.ACCENT})
