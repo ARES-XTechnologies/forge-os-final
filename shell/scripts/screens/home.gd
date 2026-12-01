@@ -28,9 +28,9 @@ var _info_appid := -1
 var _info_pending := false
 
 var _row: Control
-var _flow: GlassPanel
-var _flow_h: Spring
-var _flow_t: Spring
+var _liquid: LiquidFocus
+var _look: Spring = Spring.make(0.0, 60.0, 11.0)   # hero parallax (slow, floaty)
+var _row_front: Control
 var _cards: Array[GameCard] = []
 var _gaps: Array[Spring] = []
 var _row_x: Spring
@@ -76,16 +76,15 @@ func _ready() -> void:
 	_row_x = Spring.make(0.0, 260.0, 25.0)
 	# Liquid morphing: a trail of glass that flows from the old card to the new one while
 	# focus moves (seen around the cards and as a neck across the gap), then soaks away.
-	_flow = GlassPanel.new()
-	_flow.radius = 34
-	_flow.bevel = 18
-	_flow.edge_bend = 18
-	_flow.shadow = 0.0
-	_flow.focus = 1.0
-	_flow.visible = false
-	_row.add_child(_flow)
-	_flow_h = Spring.make(0.0, 420.0, 34.0)
-	_flow_t = Spring.make(0.0, 120.0, 20.0)
+	# (the trail goes behind the cards; the water lens over them, in a layer just above)
+	_row_front = Control.new()
+	_row_front.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_row_front)
+	move_child(_row_front, _row.get_index() + 1)
+	_liquid = LiquidFocus.new()
+	_liquid.radius = 32.0
+	add_child(_liquid)
+	_liquid.setup(_row, _row_front)
 
 	SteamLib.library_changed.connect(_rebuild)
 	Config.changed.connect(func(k):
@@ -271,37 +270,24 @@ func _cascade() -> void:
 	_logo_a.target = 1.0
 
 # ------------------------------------------------------------------ liquid focus flow
-func _update_flow(rx: float, dt: float) -> void:
-	var slot := float(focus) * (CARD.x + GAP)
-	_flow_h.target = slot
-	_flow_t.target = slot
-	var h := _flow_h.step(dt)
-	var tl := _flow_t.step(dt)
-	var m := Liquid.morph()
-	var spread := absf(h - tl)
-	var a := clampf(spread / 50.0, 0.0, 1.0) * m * (1.0 if active else 0.0)
-	_flow.visible = a > 0.01 and not _cards.is_empty()
-	if not _flow.visible:
+func _update_flow(rx: float, _dt: float) -> void:
+	_row_front.position = _row.position
+	if _cards.is_empty():
+		_liquid.alpha = 0.0
 		return
-	# the focused card's swollen, lifted outline (scale 1.1 around its pivot, lifted 14 px)
+	# the focused card's swollen, lifted outline (scale 1.1 around its pivot, lifted 14 px),
+	# in row coordinates without the slide, so the liquid flows from the old card to the new
 	var grow := 6.0
 	var w := CARD.x * 1.1 + grow * 2.0
 	var hh := CARD.y * 1.1 + grow * 2.0
 	var top := ROW_Y - 14.0 - CARD.y * 0.62 * 0.1 - grow
-	var head := Rect2(rx + h - CARD.x * 0.05 - grow, top, w, hh)
-	var shrink := clampf(1.0 - spread / ((CARD.x + GAP) * 2.2), 0.4, 1.0)
-	var ts := Vector2(w * lerpf(0.55, 1.0, shrink), hh * lerpf(0.7, 1.0, shrink))
-	var tc := Vector2(rx + tl + CARD.x * 0.5, top + hh * 0.5 + (hh - ts.y) * 0.25)
-	var tail := Rect2(tc - ts * 0.5, ts)
-	var box := head.merge(tail)
-	_flow.position = box.position
-	_flow.size = box.size
-	_flow.set_morph(Rect2(head.position - box.position, head.size), Rect2(tail.position - box.position, tail.size),
-			34.0, 30.0 * shrink, 30.0 + 40.0 * m)
-	_flow.glass_opacity = a
+	var slot := float(focus) * (CARD.x + GAP)
+	_liquid.set_target(Rect2(slot - CARD.x * 0.05 - grow, top, w, hh))
+	_liquid.offset = Vector2(rx, 0.0)
+	_liquid.alpha = 1.0 if active else 0.0
 	if focus < _cards.size():
 		var g: Dictionary = _cards[focus].game
-		_flow.focus_color = Art.colors.get(int(g.get("appid", -1)), Tokens.ACCENT)
+		_liquid.color = Art.colors.get(int(g.get("appid", -1)), Tokens.ACCENT)
 
 # ------------------------------------------------------------------ focus
 func _target_x() -> float:
@@ -334,6 +320,11 @@ func _move(d: int) -> void:
 		return
 	var prev := focus
 	focus = n
+	# parallax: the hero art drifts with the move, the wallpaper looks toward the focus
+	if Config.get_b("appearance.parallax") and not Config.get_b("motion.reduce"):
+		_look.kick(d * 0.05)
+	if shell:
+		shell.wallpaper.look_at_point(Vector2(clampf(float(focus) / maxf(_cards.size() - 1, 1.0), 0.0, 1.0) * 2.0 - 1.0, 0.0))
 	_row_x.target = _target_x()
 	_update_focus()
 	Sfx.focus_tick(focus)
@@ -367,7 +358,7 @@ func nav_action(a: StringName) -> bool:
 			if _cards[focus].kind == "game" and _cards[focus].game.get("source", "") != "app":
 				Sfx.play("open")
 				_cards[focus].press()
-				shell.open_game(_cards[focus].game)
+				shell.open_game(_cards[focus].game, _cards[focus].visual_rect())
 		&"menu":
 			shell.open_search()
 		&"down":
@@ -479,6 +470,7 @@ func _apply_info(g: Dictionary) -> void:
 func tick(dt: float) -> void:
 	_drift += dt
 	_hero_mat.set_shader_parameter("drift", _drift)
+	_hero_mat.set_shader_parameter("look", Vector2(clampf(_look.step(dt), -0.03, 0.03), 0.0))
 	_hero_mat.set_shader_parameter("mix_ab", clampf(_hero_mix.step(dt), 0.0, 1.0))
 	if _hero_wait > 0.0:
 		_hero_wait -= dt

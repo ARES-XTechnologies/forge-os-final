@@ -150,7 +150,36 @@ func quit_game() -> void:
 		return
 	Sys.run(forge_game, ["quit", _target()], func(_t, _c):
 		if current == g and g.get("source", "steam") != "steam":
+			_finish()
+		# Steam games: Steam normally tells us the game ended. If it hasn't within a few
+		# seconds (frozen game, Steam confused), bring FORGE back anyway.
+		await get_tree().create_timer(4.0).timeout
+		if current == g:
 			_finish())
+
+## Hold-Guide emergency exit: force-close everything of the game right now and come back.
+func force_quit() -> void:
+	if current.is_empty():
+		return
+	var g := current
+	Haptix.ui("error")
+	Sfx.play("close")
+	_shell_toast("Force-closing %s" % str(g.get("name", "the game")))
+	if _target() == "":
+		_finish()
+		return
+	Sys.run(forge_game, ["kill", _target()], func(_t, _c):
+		if current == g:
+			_finish())
+
+## Shown after holding Guide for a second in a game.
+func hold_hint() -> void:
+	_shell_toast("Keep holding Guide to force-close the game")
+
+func _shell_toast(text: String) -> void:
+	var sh := get_tree().get_first_node_in_group("forge_shell")
+	if sh and sh.has_method("toast"):
+		sh.toast(text, "close", Tokens.WARN)
 
 # ------------------------------------------------------------------ capture
 func _safe_name(n: String) -> String:

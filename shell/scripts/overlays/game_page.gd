@@ -16,6 +16,9 @@ var _hide_btn: PillButton
 var _drift := 0.0
 var _stat_springs: Array[Spring] = []
 var _ach_btn: PillButton
+## Card → page morph: the card's on-screen rect (global). Empty = a normal open.
+var from_rect := Rect2()
+var _window_done := false
 
 func build() -> void:
 	covers_screen = true
@@ -157,6 +160,7 @@ func build() -> void:
 
 	Art.art_ready.connect(_on_art)
 	_apply_art()
+	_setup_window()
 
 func _on_art(appid: int, _k: String) -> void:
 	if appid == game.appid:
@@ -204,6 +208,7 @@ func animate(o: float, dt: float) -> void:
 	_hero_mat.set_shader_parameter("drift", _drift)
 	_hero_mat.set_shader_parameter("view", size)
 	_hero_mat.set_shader_parameter("strength", clampf(o, 0.0, 1.0))
+	_morph_window(o)
 	var bx := 0.0
 	for b in _buttons.items:
 		b.position.x = bx
@@ -217,6 +222,40 @@ func animate(o: float, dt: float) -> void:
 		var v := sp.step(dt)
 		_stats[i].position.y = 580 + v * 60.0
 		_stats[i].modulate.a = clampf(1.0 - v, 0.0, 1.0)
+
+## The page grows out of the card you picked: a rounded window starts exactly on the card
+## (showing the card's own art), swells to fill the screen while its corners straighten,
+## and the art melts into the hero image. Closing plays it backwards, into the card.
+func _morph_window(o: float) -> void:
+	if from_rect.size.x <= 0.0 or Config.get_b("motion.reduce") or (_window_done and not closing):
+		return
+	var e := clampf(o, 0.0, 1.06)
+	var k := 1.0 - pow(1.0 - clampf(e, 0.0, 1.0), 2.2)
+	var local := Rect2(from_rect.position - global_position, from_rect.size)
+	var full := Rect2(Vector2.ZERO, size)
+	var pos := local.position.lerp(full.position, k)
+	var sz := local.size.lerp(full.size, k) * (1.0 + maxf(e - 1.0, 0.0) * 0.4)
+	pos -= (sz - local.size.lerp(full.size, k)) * 0.5
+	_hero_mat.set_shader_parameter("use_window", true)
+	_hero_mat.set_shader_parameter("window", Vector4(pos.x, pos.y, sz.x, sz.y))
+	_hero_mat.set_shader_parameter("window_radius", lerpf(30.0, 0.0, k))
+	_hero_mat.set_shader_parameter("card_mix", 1.0 - smoothstep(0.2, 0.75, k))
+	_hero_mat.set_shader_parameter("strength", 1.0)
+	if not closing and o > 0.995 and _open.settled(0.003):
+		_window_done = true
+		_hero_mat.set_shader_parameter("use_window", false)
+		_hero_mat.set_shader_parameter("card_mix", 0.0)
+
+func _setup_window() -> void:
+	if from_rect.size.x <= 0.0:
+		return
+	var card := Art.get_tex(int(game.get("appid", -1)), "portrait")
+	_hero_mat.set_shader_parameter("has_card", card != null)
+	if card:
+		_hero_mat.set_shader_parameter("card_tex", card)
+		_hero_mat.set_shader_parameter("card_size", Vector2(card.get_size()))
+	# a slower, more deliberate open for the grow (the content follows it in)
+	from_offset = Vector2(0, 60)
 
 func nav_action(a: StringName) -> bool:
 	if _buttons.handle(a):

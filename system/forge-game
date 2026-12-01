@@ -46,12 +46,27 @@ protected() {
 	return 1
 }
 
+# Every process started for a Steam game carries its app id in its environment
+# (Proton, wine, wineserver, pressure-vessel, the game itself), even when it has been
+# re-parented away from Steam's launcher. That finds the ones a parent-walk misses.
+by_env() {
+	local id=$1 e p
+	[[ "$id" =~ ^[0-9]+$ ]] && [ "$id" -gt 0 ] || return 0
+	for e in /proc/[0-9]*/environ; do
+		p=${e#/proc/}; p=${p%/environ}
+		grep -qaxz -e "SteamAppId=$id" -e "STEAM_COMPAT_APP_ID=$id" -e "SteamGameId=$id" "$e" 2>/dev/null && echo "$p"
+	done
+}
+
 all_pids() {
 	local r p
-	for r in $(roots "$1"); do
-		echo "$r"
-		descendants "$r"
-	done | sort -u | while read -r p; do
+	{
+		for r in $(roots "$1"); do
+			echo "$r"
+			descendants "$r"
+		done
+		case "$1" in pid:*|match:*) ;; *) by_env "$1" ;; esac
+	} | sort -un | while read -r p; do
 		protected "$p" || echo "$p"
 	done
 }
@@ -66,18 +81,34 @@ case "${1:-}" in
 	resume)
 		for p in $(all_pids "$2"); do kill -CONT "$p" 2>/dev/null; done
 		;;
-	quit)
+	quit|kill)
+		# quit: ask nicely, wait up to 3 s, then force. kill: force straight away
+		# (a frozen / black-screen game ignores the polite request).
 		pids=$(all_pids "$2")
 		[ -z "$pids" ] && exit 0
 		for p in $pids; do kill -CONT "$p" 2>/dev/null; done
-		for p in $pids; do kill -TERM "$p" 2>/dev/null; done
-		for _ in $(seq 1 12); do
-			alive=0
-			for p in $pids; do kill -0 "$p" 2>/dev/null && alive=1; done
-			[ "$alive" = 0 ] && exit 0
-			sleep 0.5
-		done
+		if [ "$1" = quit ]; then
+			for p in $pids; do kill -TERM "$p" 2>/dev/null; done
+			for _ in $(seq 1 6); do
+				alive=0
+				for p in $pids; do kill -0 "$p" 2>/dev/null && alive=1; done
+				[ "$alive" = 0 ] && break
+				sleep 0.5
+			done
+		fi
+		# whatever is left (plus anything the game started meanwhile) is force-closed
+		pids="$pids $(all_pids "$2")"
 		for p in $pids; do kill -KILL "$p" 2>/dev/null; done
+		# Proton: stop the game's wineserver too, so Steam sees the game as closed
+		if [[ "$2" =~ ^[0-9]+$ ]]; then
+			for ws in $(pgrep -x wineserver 2>/dev/null); do
+				grep -qaxz -e "STEAM_COMPAT_APP_ID=$2" -e "SteamAppId=$2" "/proc/$ws/environ" 2>/dev/null && kill -KILL "$ws" 2>/dev/null
+			done
+		fi
+		sleep 0.5
+		left=0
+		for p in $pids; do kill -0 "$p" 2>/dev/null && left=$((left + 1)); done
+		echo "left $left"
 		;;
 	exe)
 		# Biggest-memory process of the game = the game itself (not the launcher/reaper)
@@ -118,7 +149,7 @@ case "${1:-}" in
 		exit 1
 		;;
 	*)
-		echo "usage: forge-game pids|pause|resume|quit|exe|steam-restart|screenshot" >&2
+		echo "usage: forge-game pids|pause|resume|quit|kill|exe|steam-restart|screenshot" >&2
 		exit 2
 		;;
 esac

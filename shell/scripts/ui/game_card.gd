@@ -380,6 +380,11 @@ func _process(dt: float) -> void:
 	if _refl:
 		_update_reflection(fo)
 
+## Where the card really is on screen right now (with its focus swell and lift).
+func visual_rect() -> Rect2:
+	var xf := _body.get_global_transform()
+	return Rect2(xf.origin, size * xf.get_scale())
+
 ## The floor reflection follows the card exactly: its lift, its swell and squash, its sideways
 ## ripple. Only the focused card shows it, and it crossfades as focus moves.
 func _update_reflection(fo: float) -> void:

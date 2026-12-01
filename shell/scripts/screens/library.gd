@@ -24,6 +24,9 @@ var _scroll: Spring
 var _empty: Label
 var _letter: Label
 var _letter_a: Spring
+var _liquid: LiquidFocus
+var _grid_front: Control
+var _liquid_snap := true
 
 func _ready() -> void:
 	_title = Tokens.label("Library", 48, 700)
@@ -39,6 +42,15 @@ func _ready() -> void:
 	_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_grid)
 	move_child(_grid, 0)        # cards slide *under* the title and filter buttons
+	# liquid focus: a glass trail behind the cards, a water lens just above them
+	_grid_front = Control.new()
+	_grid_front.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_grid_front)
+	move_child(_grid_front, 1)
+	_liquid = LiquidFocus.new()
+	_liquid.radius = 30.0
+	add_child(_liquid)
+	_liquid.setup(_grid, _grid_front)
 	_scroll = Spring.make(0.0, 230.0, 27.0)
 	_empty = Tokens.label("", 26, 500, Tokens.INK_DIM)
 	_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -111,6 +123,7 @@ func _rebuild(cascade := true) -> void:
 	for c in _cards:
 		c.queue_free()
 	_cards.clear()
+	_liquid_snap = true
 	_build_chips()
 	var filter := Config.get_s("library.filter")
 	var list := SteamLib.sorted(Config.get_s("library.sort"), filter)
@@ -273,7 +286,7 @@ func nav_action(a: StringName) -> bool:
 		&"alt":
 			if not _in_chips and _focus < _cards.size() and _cards[_focus].game.get("source", "") != "app":
 				_cards[_focus].press()
-				shell.open_game(_cards[_focus].game)
+				shell.open_game(_cards[_focus].game, _cards[_focus].visual_rect())
 		&"menu":
 			_cycle_sort()
 		&"start":
@@ -322,6 +335,7 @@ func hints() -> Array:
 	return [["A", "Play"], ["X", "Details"], ["Y", "Sort"], ["☰", "Search"], ["LT+RT", "Jump"]]
 
 func on_enter(_dir: int) -> void:
+	_liquid_snap = true
 	# Coming down from the tabs, focus lands on the row right under them (filters, + and
 	# sort); press down to reach the games. With no games yet, start on "+" Add a game.
 	_in_chips = true
@@ -360,6 +374,15 @@ func tick(dt: float) -> void:
 		c.visible = on_screen
 		if on_screen:
 			c.fade = minf(vis_top, vis_bot)
+	_grid_front.position = _grid.position
+	if _focus < _cards.size() and not _cards.is_empty():
+		var fc := _cards[_focus]
+		var grow := 6.0
+		_liquid.set_target(Rect2(fc.position + Vector2(-CARD.x * 0.05 - grow, -14.0 - CARD.y * 0.062 - grow),
+				CARD * 1.1 + Vector2(grow, grow) * 2.0), _liquid_snap)
+		_liquid_snap = false
+		_liquid.color = Art.colors.get(int(fc.game.get("appid", -1)), Tokens.ACCENT)
+	_liquid.alpha = 1.0 if (active and not _in_chips and not _cards.is_empty()) else 0.0
 	if active and _focus < _cards.size() and shell:
 		var c := _cards[_focus]
 		shell.wallpaper.look_at_point(Vector2((c.position.x + _grid.position.x) / maxf(size.x, 1.0) * 2.0 - 1.0, (_focus / _cols) * 0.1))

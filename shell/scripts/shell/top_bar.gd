@@ -6,7 +6,7 @@ extends Control
 
 const TABS := ["Home", "Library", "Media", "Settings"]
 
-var _clock: Label
+var _clock: RollLabel
 var _date: Label
 var _pill: GlassPanel
 var _lens: GlassPanel
@@ -18,7 +18,7 @@ var _edge_r: Spring
 var _lens_squash: Spring
 var _going_right := true
 var _drop: LiquidDrop
-var _drop_s := 0.0
+var _wet: Spring
 var current := 0
 var _status: HBoxContainer
 var _net_icon: Icon
@@ -30,7 +30,7 @@ var _clock_s: Spring
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_clock = Tokens.label("", 56, 250)
+	_clock = RollLabel.make("", 56, 250)
 	add_child(_clock)
 	_date = Tokens.label("", 18, 500, Tokens.INK_FAINT)
 	add_child(_date)
@@ -67,6 +67,7 @@ func _ready() -> void:
 	# water-drop lens over the tab names (only visible while the pill is sliding)
 	_drop = LiquidDrop.new()
 	_pill.add_child(_drop)
+	_wet = Spring.make(0.0, 420.0, 41.0)
 	_edge_l = Spring.make(_tab_x[0], 620.0, 36.0)
 	_edge_r = Spring.make(_tab_x[0] + _tab_w[0], 620.0, 36.0)
 	_lens_squash = Spring.preset(0.0, &"jelly")
@@ -166,7 +167,10 @@ func _update_clock(force := false) -> void:
 		if _last_clock != "" and not force:
 			_clock_s.kick(0.35)
 		_last_clock = text
-		_clock.text = text
+		if force:
+			_clock.text = text
+		else:
+			_clock.roll_to(text)
 		_layout()
 	_clock.add_theme_color_override("font_color", Tokens.clock_color())
 	var days := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -191,23 +195,23 @@ func _process(dt: float) -> void:
 	# of it melts into a shrinking droplet that's pulled along behind (joined by a neck).
 	var m := Liquid.morph()
 	var tw := _tab_w[current] - 12.0
-	if m > 0.0 and w > tw + 6.0:
+	var sep := w - tw
+	if m > 0.0 and sep > 0.5:
 		var head := Rect2((w - tw) if _going_right else 0.0, 0.0, tw, h)
-		var stretch := clampf((w - tw) / maxf(tw, 1.0), 0.0, 1.0)
-		var th := h * lerpf(1.0, 0.62, stretch * m)
-		var tl := minf(maxf(th, (w - tw) * 0.55), w - tw * 0.4)
+		var stretch := clampf(sep / maxf(tw, 1.0), 0.0, 1.0)
+		var th := h * lerpf(1.0, 0.8, stretch * m)
+		var tl := minf(maxf(th, sep * 0.6), w - tw * 0.4)
 		var tail := Rect2(0.0 if _going_right else w - tl, (h - th) * 0.5, tl, th)
-		_lens.set_morph(head, tail, h * 0.5, th * 0.5, 14.0 + 22.0 * m)
-		if _drop_s > 0.01:
-			var off := _lens.position
-			_drop.set_morph(Rect2(off, _lens.size), Rect2(head.position + off, head.size), Rect2(tail.position + off, tail.size),
-					h * 0.5, th * 0.5, 14.0 + 22.0 * m)
+		var k := Liquid.neck(22.0 + 26.0 * m, sep, h)
+		_lens.set_morph(head, tail, h * 0.5, th * 0.5, k)
+		var off := _lens.position
+		_drop.set_morph(Rect2(off, _lens.size), Rect2(head.position + off, head.size), Rect2(tail.position + off, tail.size),
+				h * 0.5, th * 0.5, k)
 	else:
 		_lens.clear_morph()
 	var v := maxf(absf(_edge_l.velocity), absf(_edge_r.velocity))
-	var spd := clampf(v / 1500.0, 0.0, 1.0)
-	_drop_s = maxf(spd, _drop_s - dt * 3.5) if spd < _drop_s else lerpf(_drop_s, spd, minf(dt * 18.0, 1.0))
-	_drop.set_shape(Rect2(_lens.position, _lens.size), h * 0.5, _drop_s * Liquid.drop(),
+	var wet := Liquid.wet_step(_wet, v > 120.0 or sep > 4.0, dt)
+	_drop.set_shape(Rect2(_lens.position, _lens.size), h * 0.5, wet * Liquid.drop(),
 			Vector2(1.0 if _going_right else -1.0, 0.0))
 	_net_t += dt
 	if _net_t > 8.0:

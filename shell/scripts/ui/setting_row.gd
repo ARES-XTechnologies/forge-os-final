@@ -24,7 +24,7 @@ var row_height := 84.0
 var _title: Label
 var _sub: Label
 var _icon: Icon
-var _value: Label
+var _value: RollLabel
 var _value_old: Label
 var _knob: Spring
 var _fill: Spring
@@ -77,7 +77,7 @@ func _ready() -> void:
 		_sub.position = Vector2(tx, 0)
 		add_child(_sub)
 		row_height = 98.0
-	_value = Tokens.label("", 23, 500, Tokens.INK_DIM)
+	_value = RollLabel.make("", 23, 500, Tokens.INK_DIM)
 	_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_value)
 	_value_old = Tokens.label("", 23, 500, Tokens.INK_DIM)
@@ -131,7 +131,7 @@ func refresh() -> void:
 			_value.text = _choice_label()
 		"slider":
 			var v = _read()
-			_value.text = fmt.call(v) if fmt.is_valid() else ("%.0f%%" % (_norm() * 100.0))
+			_value.roll_to(fmt.call(v) if fmt.is_valid() else ("%.0f%%" % (_norm() * 100.0)))
 			_fill.target = _norm()
 		"action", "info":
 			_value.text = str(fmt.call()) if fmt.is_valid() else ""

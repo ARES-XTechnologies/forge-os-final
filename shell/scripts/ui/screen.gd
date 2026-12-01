@@ -25,11 +25,12 @@ func enter(dir: int) -> void:
 	_ensure_springs()
 	active = true
 	visible = true
-	_x.snap(dir * 180.0)
+	# Depth: the new page glides in from the side, coming up from slightly behind
+	_x.snap(dir * 200.0)
 	_x.target = 0.0
 	_a.snap(0.0)
 	_a.target = 1.0
-	_s.snap(0.97 if dir == 0 else 1.0)
+	_s.snap(0.965 if Liquid.morph() > 0.0 or dir == 0 else 1.0)
 	_s.target = 1.0
 	_out = 1.0
 	on_enter(dir)
@@ -37,9 +38,10 @@ func enter(dir: int) -> void:
 func leave(dir: int) -> void:
 	_ensure_springs()
 	active = false
-	_x.target = -dir * 140.0
+	# …while the old one sinks back into the distance and dims as it goes
+	_x.target = -dir * 110.0
 	_a.target = 0.0
-	_s.target = 0.985
+	_s.target = 0.93 if Liquid.morph() > 0.0 else 0.985
 	on_leave()
 
 func _process(dt: float) -> void:
@@ -50,8 +52,13 @@ func _process(dt: float) -> void:
 	var s := _s.step(dt)
 	position.x = x
 	if not active:
-		_out = maxf(_out - dt / 0.18, 0.0)
+		_out = maxf(_out - dt / 0.22, 0.0)
 	modulate.a = clampf(minf(a, _out), 0.0, 1.0)
+	# receding pages darken a little (depth), arriving ones brighten up as they settle
+	var lum := lerpf(0.55, 1.0, clampf(_out if not active else a, 0.0, 1.0))
+	modulate.r = lum
+	modulate.g = lum
+	modulate.b = lum
 	pivot_offset = size * 0.5
 	scale = Vector2(s, s)
 	if not active and (a < 0.01 or _out <= 0.0) and visible:

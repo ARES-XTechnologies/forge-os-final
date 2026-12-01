@@ -2,7 +2,7 @@ extends Node
 ## Design tokens: the single source of truth for colour, type, spacing and motion.
 
 const OS_NAME := "FORGE"
-const OS_VERSION := "1.5.1"
+const OS_VERSION := "1.5.2"
 const STUDIO := "AresX Technologies"
 
 # ---------- Colour ----------
@@ -51,7 +51,7 @@ const SPRINGS := {
 	&"smooth":  Vector2(180.0, 27.0),   # ~1.0  ratio: no overshoot, scroll glide
 	&"glide":   Vector2(110.0, 21.0),   # ~1.0  slow cinematic
 	&"stiff":   Vector2(900.0, 60.0),   # ~1.0  fast UI response
-	&"press":   Vector2(1400.0, 34.0),  # press squash
+	&"press":   Vector2(1100.0, 25.0),  # press squash: a quick jelly wobble
 }
 
 # ---------- Type ----------

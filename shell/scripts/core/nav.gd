@@ -18,6 +18,7 @@ var enabled := true
 var passthrough := false
 var last_device := "keyboard"
 var _guide_down := false
+var _guide_t := 0.0
 var _combo_used := false
 var _view_down := false
 var _menu_down := false
@@ -140,6 +141,7 @@ func _input(event: InputEvent) -> void:
 func _handle_combos(event: InputEvent) -> bool:
 	if event.is_action_pressed("forge_guide", false, true):
 		_guide_down = true
+		_guide_t = 0.0
 		_combo_used = false
 		return true
 	if event.is_action_released("forge_guide", true):
@@ -169,6 +171,15 @@ func _handle_combos(event: InputEvent) -> bool:
 	return false
 
 func _process(dt: float) -> void:
+	# Emergency exit: hold Guide for 3 s in a game to force-close it (frozen / black screen)
+	if _guide_down and not _combo_used and Session.is_playing():
+		_guide_t += dt
+		if _guide_t >= 1.0 and _guide_t - dt < 1.0:
+			Session.hold_hint()
+		if _guide_t >= 3.0:
+			_combo_used = true
+			_guide_down = false
+			Session.force_quit()
 	if not enabled or passthrough:
 		return
 	# Left stick → directions with the same repeat curve as the D-pad.
@@ -194,17 +205,27 @@ func _process(dt: float) -> void:
 			_held[act] = {"t": 0.0, "next": Config.get_f("input.repeat_delay"), "stick": true}
 			last_device = "pad"
 			_fire(act)
-	# Accelerating auto-repeat: the longer you hold, the faster it flies.
+	# Momentum: the longer you hold, the faster it flies, building up smoothly (an eased
+	# curve, never a jump) to a capped top speed. With the stick, pushing further = faster.
+	var any := false
 	for a in _held.keys():
 		if not (a in DIRS):
 			continue
+		any = true
 		var h: Dictionary = _held[a]
 		h.t += dt
 		if h.t >= h.next:
 			var rate := Config.get_f("input.repeat_rate")
-			var accel := clampf(1.0 - (h.t - 0.6) * 0.35, 0.45, 1.0)
-			h.next = h.t + rate * accel
+			var ramp := clampf((h.t - 0.35) / 1.8, 0.0, 1.0)
+			ramp = ramp * ramp * (3.0 - 2.0 * ramp)
+			var interval := rate * lerpf(1.0, 0.42, ramp)
+			if h.get("stick", false):
+				interval *= lerpf(1.35, 1.0, clampf((v.length() - dz) / maxf(0.85 - dz, 0.05), 0.0, 1.0))
+			h.next = h.t + interval
+			momentum = ramp
 			_fire(a, true)
+	if not any:
+		momentum = 0.0
 
 func _dir_action(d: Vector2i) -> StringName:
 	if d.x < 0: return &"left"
@@ -213,6 +234,8 @@ func _dir_action(d: Vector2i) -> StringName:
 	return &"down"
 
 var repeating := false
+## 0..1: how fast held-direction scrolling has built up (visuals can stretch/hold with it)
+var momentum := 0.0
 
 func _fire(action: StringName, is_repeat := false) -> void:
 	repeating = is_repeat

@@ -30,8 +30,35 @@ var _covers := 0
 var _lock: LockScreen = null
 var _idle := 0.0
 
+## Shaders compile the first time they're drawn, which can hitch the first scroll or the
+## first time a page opens. Draw each effect once, invisibly, while the console starts.
+const WARM_SHADERS := ["res://shaders/liquid_glass.gdshader", "res://shaders/liquid_drop.gdshader",
+	"res://shaders/card_reflection.gdshader", "res://shaders/card_art.gdshader",
+	"res://shaders/hero.gdshader", "res://shaders/glass_text.gdshader"]
+
+func _warm_shaders() -> void:
+	var holder := Control.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.modulate.a = 0.02
+	add_child(holder)
+	var copy := BackBufferCopy.new()
+	copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	holder.add_child(copy)
+	for p in WARM_SHADERS:
+		var r := ColorRect.new()
+		r.size = Vector2(2, 2)
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var m := ShaderMaterial.new()
+		m.shader = load(p)
+		r.material = m
+		holder.add_child(r)
+	for i in 4:
+		await get_tree().process_frame
+	holder.queue_free()
+
 func _ready() -> void:
 	add_to_group("forge_shell")
+	_warm_shaders()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui_alpha = Spring.preset(0.0, &"smooth")
@@ -248,10 +275,11 @@ func open_guide() -> void:
 	g.shell = self
 	push_overlay(g)
 
-func open_game(game: Dictionary) -> void:
+func open_game(game: Dictionary, from_rect := Rect2()) -> void:
 	var p := GamePage.new()
 	p.shell = self
 	p.game = game
+	p.from_rect = from_rect
 	push_overlay(p)
 
 func open_search() -> void:

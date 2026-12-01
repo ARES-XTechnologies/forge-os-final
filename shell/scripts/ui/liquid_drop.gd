@@ -25,7 +25,8 @@ func _init() -> void:
 
 ## r: the highlight's rect in this node's parent coordinates. strength 0..1.
 func set_shape(r: Rect2, radius: float, strength: float, dir := Vector2(0, 1)) -> void:
-	if strength <= 0.01:
+	if strength <= 0.004:
+		_morph = false
 		if visible:
 			visible = false
 			# no screen copy at all while idle (the copy node only exists while sliding)
